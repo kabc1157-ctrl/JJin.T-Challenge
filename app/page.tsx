@@ -78,6 +78,10 @@ export default function Page() {
   useEffect(() => { try { const saved = localStorage.getItem('jjin.auth'); if (saved) setAuthUser(JSON.parse(saved)) } catch {} finally { setAuthLoading(false) } }, [])
   if (authLoading) return <main className="auth-page auth-loading"><p>JJin.T를 준비하고 있어요…</p></main>
   if (!authUser) return <AuthScreen onAuthenticated={setAuthUser} />
+  return <AppContent onLogout={() => { onLogout() }} />
+}
+
+function AppContent({ onLogout }: { onLogout: () => void }) {
   const [tab, setTab] = useState<Tab>('home')
   const [seconds, setSeconds] = useState(30 * 60)
   const [running, setRunning] = useState(false)
