@@ -7,6 +7,50 @@ type Person = { name: string; color: string; shape: 'circle' | 'flower' | 'star'
 type SavedVideo = { id: number; title: string; url: string; note: string; kind: string; duration?: number }
 type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
 type Challenge = { id: number; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
+type AuthUser = { email: string; access_token: string }
+
+async function supabaseAuth(mode: 'login' | 'signup', email: string, password: string) {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  if (!base || !key) throw new Error('Supabase 환경변수가 Vercel에 설정되지 않았어요.')
+  const endpoint = mode === 'login' ? '/auth/v1/token?grant_type=password' : '/auth/v1/signup'
+  const response = await fetch(base + endpoint, {
+    method: 'POST',
+    headers: { apikey: key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.error_description || data.msg || data.message || '로그인에 실패했어요.')
+  return data as { access_token?: string; user?: { email?: string } }
+}
+
+function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => void }) {
+  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    setError('')
+    if (!email.trim() || password.length < 6) { setError('이메일과 6자 이상의 비밀번호를 입력해 주세요.'); return }
+    setBusy(true)
+    try {
+      const data = await supabaseAuth(mode, email.trim(), password)
+      if (!data.access_token) {
+        setError('가입 확인 메일을 확인한 뒤 로그인해 주세요.')
+        setMode('login')
+      } else {
+        const user = { email: data.user?.email || email.trim(), access_token: data.access_token }
+        localStorage.setItem('jjin.auth', JSON.stringify(user))
+        onAuthenticated(user)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '다시 시도해 주세요.')
+    } finally { setBusy(false) }
+  }
+  return <main className="auth-page"><div className="auth-brand"><img src="/j-logo.png" alt="JJin.T"/><strong>JJin.T</strong></div><p className="eyebrow">가까운 사람과 지키는 약속</p><h1>{mode === 'login' ? '다시 만났어요.' : '함께 시작해요.'}</h1><p className="auth-copy">{mode === 'login' ? '로그인하고 오늘의 운동을 이어가요.' : '계정을 만들고 나만의 챌린지를 시작해요.'}</p><div className="auth-form"><label>이메일<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email"/></label><label>비밀번호<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="6자 이상" autoComplete={mode === 'login' ? 'current-password' : 'new-password'}/></label>{error && <p className="auth-error">{error}</p>}<button className="primary" disabled={busy} onClick={submit}>{busy ? '확인 중…' : mode === 'login' ? '로그인하기' : '회원가입하기'} <span>→</span></button></div><button className="auth-switch" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError('') }}>{mode === 'login' ? '처음이라면 회원가입' : '이미 계정이 있다면 로그인'}</button></main>
+}
+
 
 const people: Person[] = [
   { name: '민지', color: '#65A66F', shape: 'circle', done: true, minutes: 28 },
@@ -29,6 +73,11 @@ function embedUrl(url: string) {
 function isVerticalVideo(url: string) { return /youtube\.com\/shorts\//i.test(url) || /instagram\.com\/(reel|tv)\//i.test(url) }
 
 export default function Page() {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  useEffect(() => { try { const saved = localStorage.getItem('jjin.auth'); if (saved) setAuthUser(JSON.parse(saved)) } catch {} finally { setAuthLoading(false) } }, [])
+  if (authLoading) return <main className="auth-page auth-loading"><p>JJin.T를 준비하고 있어요…</p></main>
+  if (!authUser) return <AuthScreen onAuthenticated={setAuthUser} />
   const [tab, setTab] = useState<Tab>('home')
   const [seconds, setSeconds] = useState(30 * 60)
   const [running, setRunning] = useState(false)
@@ -99,7 +148,7 @@ export default function Page() {
 
     {tab === 'exercise' && <section className="exercise-page"><p className="eyebrow">오늘의 운동</p><h1>내 몸에 귀 기울이는<br/><em>오늘의 플레이리스트</em></h1>{todayPlaylist.length > 0 && <div className="video-player"><div className={`video-frame ${isVerticalVideo(todayPlaylist[playingIndex].url) ? 'vertical' : ''}`}>{embedUrl(todayPlaylist[playingIndex].url) ? <iframe src={embedUrl(todayPlaylist[playingIndex].url)!} title={todayPlaylist[playingIndex].title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen/> : <a href={todayPlaylist[playingIndex].url} target="_blank">이 링크에서 영상 열기 ↗</a>}</div><strong>{playingIndex + 1}. {todayPlaylist[playingIndex].title}</strong><small>{todayPlaylist[playingIndex].note}</small><div className="playlist-controls"><button className="secondary" disabled={playingIndex === 0} onClick={() => setPlayingIndex(i => i - 1)}>이전 영상</button><button className="primary" onClick={() => setPlayingIndex(i => i < todayPlaylist.length - 1 ? i + 1 : i)}>다음 영상 <span>→</span></button></div><button className="remove-video" onClick={() => removeFromPlaylist(todayPlaylist[playingIndex].id)}>담기 취소 · 오늘의 운동에서 빼기</button><div className="playlist-dots">{todayPlaylist.map((video, i) => <button key={video.id} className={i === playingIndex ? 'selected' : ''} onClick={() => setPlayingIndex(i)}>{i + 1}. {video.title}</button>)}</div></div>}<div className="timer-card"><div className="timer-ring"><span>{formatTime(seconds)}</span><small>남은 시간</small></div><div className="timer-label">자유 운동 <span>· 스트레칭</span></div><div className="timer-actions"><button className="secondary" onClick={() => setSeconds(20 * 60)}>리셋</button><button className="primary" onClick={() => setRunning(v => !v)}>{running ? '일시정지' : seconds === 0 ? '다시 시작' : '운동 시작'} <span>{running ? 'Ⅱ' : '▶'}</span></button></div></div><div className="today-card"><span>오늘 누적 운동 시간</span><strong>28분</strong><div><span className="mini-dot green"/> 오전 러닝 <b>28분</b></div></div><div className="exercise-options"><button onClick={() => { if (savedVideos.length) { setTodayPlaylist(savedVideos); setPlayingIndex(0); setToast('저장된 영상으로 오늘의 운동을 만들었어요!') } else setToast('마이페이지에서 운동 영상을 먼저 저장해 주세요.') }}><span>▰</span><b>영상 운동</b><small>{savedVideos.length}개의 저장 영상으로 플레이리스트 만들기</small><i>→</i></button><button onClick={() => setTab('me')}><span>♧</span><b>운동 보관함</b><small>저장한 링크와 한 줄 메모 관리</small><i>→</i></button></div></section>}
 
-    {tab === 'me' && <section className="me-page"><div className="profile"><Character person={{ name: profileName, color: profileColor, shape: profileShape, done: false, minutes: 0 }}/><p className="eyebrow">나의 프로필</p><h1>{profileName}님</h1><button className="outline" onClick={() => setShowProfileEdit(true)}>프로필 편집</button></div><div className="stats"><div><strong>1</strong><small>함께하는 챌린지</small></div><div><strong>6</strong><small>이번 달 운동</small></div><div><strong>148</strong><small>누적 운동 분</small></div></div><div className="settings"><button>알림 설정 <span>→</span></button><button>챌린지 초대 코드 <span>→</span></button></div></section>}
+    {tab === 'me' && <section className="me-page"><div className="profile"><Character person={{ name: profileName, color: profileColor, shape: profileShape, done: false, minutes: 0 }}/><p className="eyebrow">나의 프로필</p><h1>{profileName}님</h1><button className="outline" onClick={() => setShowProfileEdit(true)}>프로필 편집</button></div><div className="stats"><div><strong>1</strong><small>함께하는 챌린지</small></div><div><strong>6</strong><small>이번 달 운동</small></div><div><strong>148</strong><small>누적 운동 분</small></div></div><div className="settings"><button>알림 설정 <span>→</span></button><button>챌린지 초대 코드 <span>→</span></button><button onClick={() => { localStorage.removeItem("jjin.auth"); setAuthUser(null) }}>로그아웃 <span>→</span></button></div></section>}
 
     <nav className="bottom-nav"><button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><span>⌂</span>홈</button><button className={tab === 'exercise' ? 'active' : ''} onClick={() => setTab('exercise')}><span>◒</span>챌린지</button><button className={tab === 'me' ? 'active' : ''} onClick={() => setTab('me')}><span>●</span>마이페이지</button></nav>
     {tab === 'me' && <section className="playlist-library"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button onClick={() => { loadPlaylist(list); setTab('exercise') }}>재생</button></div></article>)}</section>}
