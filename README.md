@@ -1,1 +1,0 @@
-# JJin.T-Challenge

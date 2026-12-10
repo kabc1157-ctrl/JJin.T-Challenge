@@ -1,0 +1,175 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+
+type Tab = 'home' | 'exercise' | 'me' | 'challenge'
+type Person = { name: string; color: string; shape: 'circle' | 'flower' | 'star' | 'square' | 'triangle'; done: boolean; minutes: number }
+type SavedVideo = { id: number; title: string; url: string; note: string; kind: string; duration?: number }
+type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
+type Challenge = { id: number; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
+
+const people: Person[] = [
+  { name: '민지', color: '#65A66F', shape: 'circle', done: true, minutes: 28 },
+  { name: '준호', color: '#83AED5', shape: 'flower', done: false, minutes: 12 },
+  { name: '나', color: '#EE8068', shape: 'star', done: false, minutes: 0 },
+]
+
+function Character({ person, small = false }: { person: Person; small?: boolean }) {
+  return <div className={`character ${person.shape} ${small ? 'small' : ''}`} style={{ background: person.color }}><i/><i/><span>{person.shape === 'flower' ? '⌣' : '•'}</span></div>
+}
+
+function formatTime(seconds: number) { const m = Math.floor(seconds / 60).toString().padStart(2, '0'); const s = (seconds % 60).toString().padStart(2, '0'); return `${m}:${s}` }
+function embedUrl(url: string) {
+  const youtube = url.match(/(?:youtu\.be\/|(?:www\.|m\.)?youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([^?&/#]+)/i)
+  if (youtube) return `https://www.youtube-nocookie.com/embed/${youtube[1]}?rel=0`
+  const instagram = url.match(/instagram\.com\/(p|reel|tv)\/([^/?#]+)/)
+  if (instagram) return `https://www.instagram.com/${instagram[1]}/${instagram[2]}/embed`
+  return null
+}
+function isVerticalVideo(url: string) { return /youtube\.com\/shorts\//i.test(url) || /instagram\.com\/(reel|tv)\//i.test(url) }
+
+export default function Page() {
+  const [tab, setTab] = useState<Tab>('home')
+  const [seconds, setSeconds] = useState(30 * 60)
+  const [running, setRunning] = useState(false)
+  const [toast, setToast] = useState('')
+  const [showCreate, setShowCreate] = useState(false)
+  const [showEditChallenge, setShowEditChallenge] = useState(false)
+  const [challengeAlerts, setChallengeAlerts] = useState(true); const [showInviteModal, setShowInviteModal] = useState(false)
+  const [showShareCode, setShowShareCode] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
+  const [sessionComplete, setSessionComplete] = useState(false); const [showCertification, setShowCertification] = useState(false)
+  const [videoComplete, setVideoComplete] = useState(false)
+  const [exerciseKind, setExerciseKind] = useState('스트레칭')
+  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true)
+  const [showChallengePicker, setShowChallengePicker] = useState(false)
+  const [showAllChallenges, setShowAllChallenges] = useState(false)
+  const [activeChallenge, setActiveChallenge] = useState<Challenge>({ id: 1, name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' })
+  const [profileName, setProfileName] = useState('나'); const [profileShape, setProfileShape] = useState<Person['shape']>('star'); const [profileColor, setProfileColor] = useState('#EE8068'); const [showProfileEdit, setShowProfileEdit] = useState(false)
+  const [selectedChallenge, setSelectedChallenge] = useState<Challenge | null>(null)
+  const [challengeRecords, setChallengeRecords] = useState<Challenge[]>([
+    { id: 1, name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' },
+    { id: 2, name: '여름 30일 걷기', goal: '주 5회 · 하루 20분 걷기', type: '운동', status: 'completed' },
+  ])
+  const [showSaveVideo, setShowSaveVideo] = useState(false)
+  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false)
+  const [editingPlaylist, setEditingPlaylist] = useState<WorkoutPlaylist | null>(null)
+  const [savedVideos, setSavedVideos] = useState<SavedVideo[]>([
+    { id: 1, title: '아침 전신 스트레칭 10분', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', note: '몸을 깨우는 가벼운 루틴', kind: '스트레칭', duration: 10 },
+    { id: 2, title: '하체 집중 홈트', url: 'https://www.youtube.com/watch?v=ysz5S6PUM-U', note: '저녁에 하기 좋은 운동', kind: '홈트레이닝', duration: 20 },
+  ])
+  const [todayPlaylist, setTodayPlaylist] = useState<SavedVideo[]>([])
+  const [playlists, setPlaylists] = useState<WorkoutPlaylist[]>([{ id: 1, name: '아침 스트레칭 루틴', videoIds: [1, 2] }])
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState(1)
+  const [playingIndex, setPlayingIndex] = useState(0)
+  const [cheerCount, setCheerCount] = useState(2)
+
+  useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (s <= 1) { setRunning(false); setToast('운동 시간이 끝났어요! 인증을 남겨볼까요?'); return 0 } return s - 1 }), 1000); return () => clearInterval(id) }, [running])
+  useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => clearTimeout(id) }, [toast])
+  useEffect(() => { if (seconds === 0) setSessionComplete(true) }, [seconds])
+  useEffect(() => { const ring = document.querySelector('.timer-ring') as HTMLElement | null; if (ring) ring.style.setProperty('--timer-progress', `${Math.max(0, Math.min(100, (seconds / (30 * 60)) * 100))}%`) }, [seconds])
+  const progress = useMemo(() => Math.min(100, Math.round((28 / 90) * 100)), [])
+  const removeFromPlaylist = (id: number) => { const next = todayPlaylist.filter(video => video.id !== id); setTodayPlaylist(next); setPlayingIndex(i => Math.max(0, Math.min(i, next.length - 1))); setToast('오늘의 운동에서 영상을 뺐어요.') }
+  const loadPlaylist = (playlist: WorkoutPlaylist) => { setSelectedPlaylistId(playlist.id) }
+  const playSelectedPlaylist = () => { const playlist = playlists.find(list => list.id === selectedPlaylistId); if (!playlist) return; const videos = playlist.videoIds.map(id => savedVideos.find(video => video.id === id)).filter(Boolean) as SavedVideo[]; setTodayPlaylist(videos); setPlayingIndex(0); setToast(`'${playlist.name}' 플레이리스트를 재생해요.`) }
+  const deleteSavedVideo = (id: number) => { setSavedVideos(items => items.filter(item => item.id !== id)); setTodayPlaylist(items => items.filter(item => item.id !== id)); setPlaylists(items => items.map(list => ({ ...list, videoIds: list.videoIds.filter(videoId => videoId !== id) }))); setToast('운동 보관함에서 영상을 삭제했어요.') }
+  const handleShellClick = (event: React.MouseEvent<HTMLElement>) => { const target = event.target as HTMLElement; const button = target.closest('.exercise-options button'); if (tab === 'exercise' && button?.textContent?.includes('운동 보관함')) { setSelectedChallenge(activeChallenge); setTab('challenge') } if (tab === 'exercise' && target.closest('.timer-actions .secondary')) { setRunning(false); setSessionComplete(false); setSeconds(30 * 60) } }
+
+  return <main className="shell" onClick={handleShellClick}>
+    <header className="topbar"><div className="brand"><img src="/j-logo.png" alt="JJin.T"/><span>JJin.T</span></div><div className="date">12월 10일 수요일 <button className="icon-btn" aria-label="알림" onClick={() => { setShowNotifications(true); setHasUnreadNotifications(false) }}>🔔{hasUnreadNotifications && <b/>}</button></div></header>
+    {tab !== 'me' && tab !== 'challenge' && <section className="challenge-switch"><button className="challenge-current" onClick={() => setShowChallengePicker(true)}><small>지금 진행 중인 챌린지</small><strong>{activeChallenge.name} <span>⌄</span></strong></button><button className="circle-btn" onClick={() => setShowCreate(true)}>＋</button></section>}
+    {showChallengePicker && <ChallengePicker challenges={challengeRecords} activeId={activeChallenge.id} onClose={() => setShowChallengePicker(false)} onSelect={(challenge) => { setActiveChallenge(challenge); setShowChallengePicker(false); setToast(`'${challenge.name}' 챌린지를 선택했어요.`) }} />}
+    {tab === 'exercise' && <div className="timer-setting"><label>운동 시간 <input type="number" min="1" max="180" defaultValue="30" onChange={e => { if (!running) setSeconds(Math.max(1, Number(e.target.value)) * 60) }}/>분</label><label>운동 종류 <select value={exerciseKind} onChange={e => setExerciseKind(e.target.value)}><option>스트레칭</option><option>러닝</option><option>걷기</option><option>헬스</option><option>요가</option><option>필라테스</option><option>홈트레이닝</option><option>기타</option></select></label></div>}
+    {tab === 'challenge' && selectedChallenge && <section className="challenge-detail"><button className="back-link" onClick={() => setTab('me')}>← 나의 챌린지</button><p className="eyebrow">진행 중인 챌린지</p><h1>{selectedChallenge.name}</h1><p className="detail-goal">{selectedChallenge.goal}</p><div className="detail-stats"><div><strong>{selectedChallenge.type === '독서' ? 4 : 6}</strong><small>이번 달 {selectedChallenge.type}</small></div><div><strong>{selectedChallenge.type === '독서' ? '320' : '148'}</strong><small>누적 {selectedChallenge.type} 분</small></div></div><div className="detail-section"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => setTab('exercise')}>운동에서 보기 →</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><span className="challenge-badge active">준비됨</span></article>)}</div><div className="detail-section"><div className="section-title"><h2>내 운동 보관함</h2><button onClick={() => setTab('me')}>전체 보기 →</button></div>{savedVideos.map(video => <article key={video.id}><div className="video-thumb">▶</div><div><strong>{video.title}</strong><small>{video.kind} · {video.note}</small></div></article>)}</div></section>}
+    {tab === 'challenge' && selectedChallenge && <button className="challenge-edit-trigger" onClick={() => setShowEditChallenge(true)}>수정</button>}
+    {tab === 'challenge' && selectedChallenge && <button className="challenge-share-trigger" onClick={() => setShowShareCode(true)}>공유</button>}
+    {tab === 'challenge' && selectedChallenge && <button className="challenge-alert-inline" aria-label="챌린지 알림" onClick={() => setChallengeAlerts(value => !value)}>{challengeAlerts ? '🔔' : '🔕'}</button>}
+    {tab === 'challenge' && selectedChallenge && <div className="challenge-settings"><button onClick={() => setChallengeAlerts(value => !value)}>이 챌린지 알림 설정 <span className={`toggle ${challengeAlerts ? 'on' : ''}`}>{challengeAlerts ? 'ON' : 'OFF'}</span></button><button onClick={() => setShowInviteModal(true)}>이 챌린지 초대 코드 <span>입력 →</span></button></div>}
+    {tab === 'me' && <section className="challenge-history"><div className="section-title"><h2>나의 챌린지</h2><button onClick={() => setShowAllChallenges(true)}>전체 보기</button></div><div className="challenge-group"><p>진행 중</p>{challengeRecords.filter(item => item.status === 'active').map(item => <article key={item.id} onClick={() => { setSelectedChallenge(item); setTab('challenge') }}><div><strong>{item.name}</strong><small>{item.goal}</small></div><span className="challenge-badge active">진행 중</span></article>)}</div></section>}
+    {tab === 'me' && <section className="challenge-stats">{challengeRecords.filter(item => item.status === 'active').map((item, index) => <div className="challenge-stat-card" key={item.id}><p>{item.name}</p><div><strong>{item.type === '독서' ? 4 : 6}</strong><small>이번 달 {item.type}</small></div><div><strong>{item.type === '독서' ? '320' : '148'}</strong><small>누적 {item.type} 분</small></div></div>)}</section>}
+    {tab === 'me' && <section className="playlist-library top-playlists"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button className="delete-playlist" onClick={() => { setPlaylists(items => items.filter(item => item.id !== list.id)); setToast('플레이리스트를 삭제했어요.') }}>삭제</button></div></article>)}</section>}
+    {tab === 'exercise' && <div className="playlist-picker"><label>재생할 플레이리스트<select value={selectedPlaylistId} onChange={e => setSelectedPlaylistId(Number(e.target.value))}>{playlists.map(list => <option key={list.id} value={list.id}>{list.name} · {list.videoIds.length}개 영상</option>)}</select></label><button onClick={playSelectedPlaylist}>재생</button></div>}
+
+    {tab === 'home' && <>
+      <section className="hero"><div><p className="greeting-name">{profileName}님</p><h1>오늘도<br/><em>함께해요;)</em></h1></div><div className="hero-art"><div className="sun"/><div className="hill"/><Character person={{ name: profileName, color: profileColor, shape: profileShape, done: false, minutes: 0 }}/></div></section>
+      <section className="section"><div className="section-title"><h2>우리의 운동 친구</h2><button>전체 보기 <span>→</span></button></div><div className="people-row">{people.slice(0, 2).map((p) => <div className="person" key={p.name}><div className="char-wrap"><Character person={p}/>{p.done && <span className="status">✓</span>}</div><strong>{p.name}</strong><small>{p.done ? '오늘 운동 완료' : `${p.minutes}분 운동했어요`}</small></div>)}</div></section>
+      <section className="promise-card"><div className="card-heading"><div><p className="eyebrow">이번 주 우리의 약속</p><h2>주 3회 · 하루 30분 운동</h2></div><span className="sticker">{progress}%</span></div><div className="progress"><span style={{ width: `${progress}%` }}/></div><div className="promise-meta"><span><b>1회</b> 실천했어요</span><span><b>2회</b> 남았어요</span><span>일요일까지</span></div><button className="primary" onClick={() => setTab('exercise')}>오늘 운동 시작하기 <span>→</span></button></section>
+      <section className="section recent"><div className="section-title"><h2>최근 운동 인증</h2><button>더 보기 <span>→</span></button></div><div className="feed"><article><Character person={people[0]} small/><div><strong>민지 <i>방금 전</i></strong><p>가볍게 아침 러닝 완료! ☀️</p><small>러닝 · 28분</small></div><button className="cheer" onClick={() => { setCheerCount(c => c + 1); setToast('민지에게 응원을 보냈어요!') }}>👏 {cheerCount}</button></article><article><Character person={people[1]} small/><div><strong>준호 <i>어제 오후 8:20</i></strong><p>오늘도 끝까지 해냈다!</p><small>홈트레이닝 · 20분</small></div><button className="cheer" onClick={() => setToast('준호에게 응원을 보냈어요!')}>💛 응원</button></article></div></section>
+    </>}
+
+    {tab === 'exercise' && <section className="exercise-page"><p className="eyebrow">오늘의 운동</p><h1>내 몸에 귀 기울이는<br/><em>오늘의 플레이리스트</em></h1>{todayPlaylist.length > 0 && <div className="video-player"><div className={`video-frame ${isVerticalVideo(todayPlaylist[playingIndex].url) ? 'vertical' : ''}`}>{embedUrl(todayPlaylist[playingIndex].url) ? <iframe src={embedUrl(todayPlaylist[playingIndex].url)!} title={todayPlaylist[playingIndex].title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen/> : <a href={todayPlaylist[playingIndex].url} target="_blank">이 링크에서 영상 열기 ↗</a>}</div><strong>{playingIndex + 1}. {todayPlaylist[playingIndex].title}</strong><small>{todayPlaylist[playingIndex].note}</small><div className="playlist-controls"><button className="secondary" disabled={playingIndex === 0} onClick={() => setPlayingIndex(i => i - 1)}>이전 영상</button><button className="primary" onClick={() => setPlayingIndex(i => i < todayPlaylist.length - 1 ? i + 1 : i)}>다음 영상 <span>→</span></button></div><button className="remove-video" onClick={() => removeFromPlaylist(todayPlaylist[playingIndex].id)}>담기 취소 · 오늘의 운동에서 빼기</button><div className="playlist-dots">{todayPlaylist.map((video, i) => <button key={video.id} className={i === playingIndex ? 'selected' : ''} onClick={() => setPlayingIndex(i)}>{i + 1}. {video.title}</button>)}</div></div>}<div className="timer-card"><div className="timer-ring"><span>{formatTime(seconds)}</span><small>남은 시간</small></div><div className="timer-label">자유 운동 <span>· 스트레칭</span></div><div className="timer-actions"><button className="secondary" onClick={() => setSeconds(20 * 60)}>리셋</button><button className="primary" onClick={() => setRunning(v => !v)}>{running ? '일시정지' : seconds === 0 ? '다시 시작' : '운동 시작'} <span>{running ? 'Ⅱ' : '▶'}</span></button></div></div><div className="today-card"><span>오늘 누적 운동 시간</span><strong>28분</strong><div><span className="mini-dot green"/> 오전 러닝 <b>28분</b></div></div><div className="exercise-options"><button onClick={() => { if (savedVideos.length) { setTodayPlaylist(savedVideos); setPlayingIndex(0); setToast('저장된 영상으로 오늘의 운동을 만들었어요!') } else setToast('마이페이지에서 운동 영상을 먼저 저장해 주세요.') }}><span>▰</span><b>영상 운동</b><small>{savedVideos.length}개의 저장 영상으로 플레이리스트 만들기</small><i>→</i></button><button onClick={() => setTab('me')}><span>♧</span><b>운동 보관함</b><small>저장한 링크와 한 줄 메모 관리</small><i>→</i></button></div></section>}
+
+    {tab === 'me' && <section className="me-page"><div className="profile"><Character person={{ name: profileName, color: profileColor, shape: profileShape, done: false, minutes: 0 }}/><p className="eyebrow">나의 프로필</p><h1>{profileName}님</h1><button className="outline" onClick={() => setShowProfileEdit(true)}>프로필 편집</button></div><div className="stats"><div><strong>1</strong><small>함께하는 챌린지</small></div><div><strong>6</strong><small>이번 달 운동</small></div><div><strong>148</strong><small>누적 운동 분</small></div></div><div className="settings"><button>알림 설정 <span>→</span></button><button>챌린지 초대 코드 <span>→</span></button></div></section>}
+
+    <nav className="bottom-nav"><button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><span>⌂</span>홈</button><button className={tab === 'exercise' ? 'active' : ''} onClick={() => setTab('exercise')}><span>◒</span>챌린지</button><button className={tab === 'me' ? 'active' : ''} onClick={() => setTab('me')}><span>●</span>마이페이지</button></nav>
+    {tab === 'me' && <section className="playlist-library"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button onClick={() => { loadPlaylist(list); setTab('exercise') }}>재생</button></div></article>)}</section>}
+    {toast && <div className="toast">{toast}</div>}
+    {showCreate && <ChallengeModal onClose={() => setShowCreate(false)} onCreate={(challenge) => { const next = { ...challenge, id: Date.now(), status: 'active' as const }; setActiveChallenge(next); setChallengeRecords(items => [...items.filter(item => item.status !== 'active'), next]); setShowCreate(false); setToast(`'${challenge.name}' 챌린지를 만들었어요.`) }} />}
+    {showAllChallenges && <ChallengeListModal challenges={challengeRecords} onClose={() => setShowAllChallenges(false)} />}
+    {tab === 'me' && <button className="invite-card" onClick={() => setShowInviteModal(true)}><span className="invite-card-icon">✉</span><span><strong>새로운 챌린지 초대가 있어요</strong><small>초대 코드를 입력해 참여해보세요</small></span><b>→</b></button>}
+    {showProfileEdit && <ProfileEditModal name={profileName} shape={profileShape} color={profileColor} onClose={() => setShowProfileEdit(false)} onSave={(name, shape, color) => { setProfileName(name); setProfileShape(shape); setProfileColor(color); setShowProfileEdit(false); setToast('프로필을 수정했어요.') }} />}
+    {showEditChallenge && selectedChallenge && <EditChallengeModal challenge={selectedChallenge} onClose={() => setShowEditChallenge(false)} onSave={(updated) => { setSelectedChallenge(updated); setActiveChallenge(updated); setChallengeRecords(items => items.map(item => item.id === updated.id ? updated : item)); setShowEditChallenge(false); setToast('챌린지를 수정했어요.') }} />}
+    {showInviteModal && <InviteCodeModal onClose={() => setShowInviteModal(false)} onJoin={(code) => { setShowInviteModal(false); setToast(`${code} 초대 코드를 확인했어요.`) }} />}
+    {showShareCode && selectedChallenge && <ShareCodeModal challenge={selectedChallenge} onClose={() => setShowShareCode(false)} />}
+    {showNotifications && <NotificationPanel onClose={() => setShowNotifications(false)} />}
+    {tab === 'exercise' && sessionComplete && <button className="certify-trigger" onClick={() => setShowCertification(true)}>운동 인증하기 <span>→</span></button>}
+    {tab === 'exercise' && todayPlaylist.length > 0 && playingIndex === todayPlaylist.length - 1 && !videoComplete && <button className="video-complete-trigger" onClick={() => { setVideoComplete(true); setShowCertification(true) }}>영상 시청 완료 · 인증하기 <span>→</span></button>}
+    {showCertification && <CertificationModal minutes={todayPlaylist.length ? todayPlaylist.reduce((sum, video) => sum + (video.duration ?? 0), 0) || 30 : 30} onClose={() => setShowCertification(false)} onSave={() => { setShowCertification(false); setSessionComplete(false); setVideoComplete(false); setSeconds(30 * 60); setToast('운동 인증을 남겼어요.') }} />}
+    {showSaveVideo && <SaveVideoModal onClose={() => setShowSaveVideo(false)} onSave={(video) => { setSavedVideos(v => [...v, { ...video, id: Date.now() }]); setShowSaveVideo(false); setToast('운동 영상을 보관함에 저장했어요.') }} />}
+    {showCreatePlaylist && <CreatePlaylistModal videos={savedVideos} existing={editingPlaylist} onClose={() => setShowCreatePlaylist(false)} onDelete={editingPlaylist ? () => { setPlaylists(items => items.filter(item => item.id !== editingPlaylist.id)); setShowCreatePlaylist(false); setEditingPlaylist(null); setToast('플레이리스트를 삭제했어요.') } : undefined} onCreate={(playlist) => { setPlaylists(list => editingPlaylist ? list.map(item => item.id === editingPlaylist.id ? { ...item, ...playlist } : item) : [...list, { ...playlist, id: Date.now() }]); setShowCreatePlaylist(false); setEditingPlaylist(null); setToast(editingPlaylist ? '플레이리스트를 수정했어요.' : '새 플레이리스트를 만들었어요.') }} />}
+  </main>
+}
+
+function ChallengeModal({ onClose, onCreate }: { onClose: () => void; onCreate: (challenge: Omit<Challenge, 'id' | 'status'>) => void }) {
+  const [name, setName] = useState('우리의 아침 운동'); const [goal, setGoal] = useState('주 3회 · 하루 30분 운동'); const [type, setType] = useState<'운동' | '독서'>('운동')
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">새로운 약속 만들기</p><h2>함께할 챌린지를 정해볼까요?</h2><label>챌린지 유형<select value={type} onChange={e => setType(e.target.value as '운동' | '독서')}><option>운동</option><option>독서</option></select></label><label>챌린지 이름<input value={name} onChange={e => setName(e.target.value)}/></label><label>{type} 약속<select value={goal} onChange={e => setGoal(e.target.value)}><option>{type === '독서' ? '주 3회 · 하루 20분 독서' : '주 3회 · 하루 30분 운동'}</option><option>{type === '독서' ? '주 5회 · 하루 30분 독서' : '주 4회 · 하루 30분 운동'}</option></select></label><button className="primary" disabled={!name.trim()} onClick={() => onCreate({ name, goal, type })}>챌린지 만들기 <span>→</span></button></div></div>
+}
+
+function ChallengeListModal({ challenges, onClose }: { challenges: Challenge[]; onClose: () => void }) {
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal challenge-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">나의 챌린지</p><h2>함께한 약속을<br/>모아봤어요.</h2><div className="challenge-modal-list">{challenges.map(item => <article key={item.id}><div><strong>{item.name}</strong><small>{item.goal}</small></div><span className={`challenge-badge ${item.status === 'active' ? 'active' : 'completed'}`}>{item.status === 'active' ? '진행 중' : item.status === 'completed' ? '완료' : '잠시 멈춤'}</span></article>)}</div><button className="primary" onClick={onClose}>닫기 <span>×</span></button></div></div>
+}
+
+function EditChallengeModal({ challenge, onClose, onSave }: { challenge: Challenge; onClose: () => void; onSave: (challenge: Challenge) => void }) {
+  const [name, setName] = useState(challenge.name); const [type, setType] = useState(challenge.type); const [goal, setGoal] = useState(challenge.goal)
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">챌린지 설정</p><h2>챌린지를<br/>수정해요.</h2><label>챌린지 유형<select value={type} onChange={e => setType(e.target.value as '운동' | '독서')}><option>운동</option><option>독서</option></select></label><label>챌린지 이름<input value={name} onChange={e => setName(e.target.value)}/></label><label>{type} 약속<input value={goal} onChange={e => setGoal(e.target.value)}/></label><button className="primary" disabled={!name.trim()} onClick={() => onSave({ ...challenge, name, type, goal })}>수정하기 <span>→</span></button></div></div>
+}
+
+function ProfileEditModal({ name, shape, color, onClose, onSave }: { name: string; shape: Person['shape']; color: string; onClose: () => void; onSave: (name: string, shape: Person['shape'], color: string) => void }) {
+  const [nextName, setNextName] = useState(name); const [nextShape, setNextShape] = useState(shape); const [nextColor, setNextColor] = useState(color)
+  const options: Array<{ shape: Person['shape']; color: string }> = [{ shape: 'circle', color: '#65A66F' }, { shape: 'flower', color: '#83AED5' }, { shape: 'star', color: '#EE8068' }, { shape: 'square', color: '#F2CE77' }, { shape: 'triangle', color: '#B69BD4' }]
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">나의 프로필</p><h2>프로필을<br/>수정해요.</h2><label>닉네임<input value={nextName} onChange={e => setNextName(e.target.value)} placeholder="닉네임을 입력해 주세요"/></label><label>나의 캐릭터<div className="character-options">{options.map(option => <button key={option.shape} className={nextShape === option.shape && nextColor === option.color ? 'selected' : ''} onClick={() => { setNextShape(option.shape); setNextColor(option.color) }}><Character person={{ name: '', color: option.color, shape: option.shape, done: false, minutes: 0 }}/></button>)}</div></label><button className="primary" disabled={!nextName.trim()} onClick={() => onSave(nextName.trim(), nextShape, nextColor)}>프로필 저장하기 <span>→</span></button></div></div>
+}
+
+function InviteCodeModal({ onClose, onJoin }: { onClose: () => void; onJoin: (code: string) => void }) {
+  const [code, setCode] = useState('')
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">챌린지 참여</p><h2>초대 코드를 입력하고<br/>함께 시작해요.</h2><label>초대 코드<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="예: JJIN-2026"/></label><button className="primary" disabled={!code.trim()} onClick={() => onJoin(code.trim())}>챌린지 참여하기 <span>→</span></button></div></div>
+}
+
+function ShareCodeModal({ challenge, onClose }: { challenge: Challenge; onClose: () => void }) {
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal share-code-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">{challenge.name}</p><h2>친구를 초대해<br/>같이 시작해요.</h2><p className="share-code-label">초대 코드</p><strong className="share-code">JJIN-2026</strong><button className="primary" onClick={onClose}>확인 <span>✓</span></button></div></div>
+}
+
+function NotificationPanel({ onClose }: { onClose: () => void }) {
+  const [items, setItems] = useState([{ icon: '👏', title: '민지가 응원을 보냈어요', detail: '우리의 아침 운동 · 방금 전' }, { icon: '🌿', title: '오늘의 운동을 시작해볼까요?', detail: '우리의 아침 운동 · 20분 전' }, { icon: '✉', title: '새로운 챌린지 초대가 있어요', detail: '초대 코드를 입력해 참여해보세요' }])
+  return <div className="modal-backdrop notification-backdrop" onClick={onClose}><div className="notification-panel" onClick={e => e.stopPropagation()}><div className="section-title"><h2>알림</h2><button onClick={onClose}>닫기</button></div>{items.length ? items.map((item, index) => <article key={item.title} onClick={() => setItems(list => list.filter((_, i) => i !== index))}><span className="notice-icon">{item.icon}</span><div><strong>{item.title}</strong><small>{item.detail}</small></div></article>) : <p className="empty-notice">모든 알림을 확인했어요.</p>}</div></div>
+}
+
+function CertificationModal({ minutes, onClose, onSave }: { minutes: number; onClose: () => void; onSave: () => void }) {
+  const [note, setNote] = useState(''); const [isPublic, setIsPublic] = useState(true)
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">운동 완료</p><h2>오늘의 운동을<br/>인증할까요?</h2><div className="cert-summary"><strong>{minutes}분</strong><span>자유 운동 · 스트레칭</span></div><label>한 줄 소감<input value={note} onChange={e => setNote(e.target.value)} placeholder="오늘의 기분을 남겨보세요"/></label><label className="check-row"><input type="checkbox" checked={isPublic} onChange={e => setIsPublic(e.target.checked)}/> 챌린지 친구들에게 공개하기</label><button className="primary" onClick={onSave}>운동 인증 남기기 <span>→</span></button></div></div>
+}
+
+function ChallengePicker({ challenges, activeId, onClose, onSelect }: { challenges: Challenge[]; activeId: number; onClose: () => void; onSelect: (challenge: Challenge) => void }) {
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal challenge-picker-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">챌린지 전환</p><h2>함께할 챌린지를<br/>선택해요.</h2><div className="challenge-picker-list">{challenges.filter(item => item.status === 'active').map(item => <button key={item.id} className={item.id === activeId ? 'selected' : ''} onClick={() => onSelect(item)}><div><strong>{item.name}</strong><small>{item.type} · {item.goal}</small></div><span>{item.id === activeId ? '✓' : '→'}</span></button>)}</div><button className="secondary full" onClick={() => { onClose() }}>닫기</button></div></div>
+}
+
+function SaveVideoModal({ onClose, onSave }: { onClose: () => void; onSave: (video: Omit<SavedVideo, 'id'>) => void }) {
+  const [title, setTitle] = useState(''); const [url, setUrl] = useState(''); const [note, setNote] = useState(''); const [kind, setKind] = useState('홈트레이닝'); const [duration, setDuration] = useState('20')
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">내 운동 보관함</p><h2>좋은 운동 영상을<br/>다음에도 꺼내 쓰도록 저장해요.</h2><label>영상 링크<input placeholder="YouTube, Shorts 또는 Instagram 링크" value={url} onChange={e => setUrl(e.target.value)}/></label><label>영상 제목<input placeholder="예: 아침 전신 스트레칭" value={title} onChange={e => setTitle(e.target.value)}/></label><label>영상 길이(분)<input type="number" min="1" value={duration} onChange={e => setDuration(e.target.value)}/></label><label>한 줄 메모<input placeholder="내일 아침에 하기" value={note} onChange={e => setNote(e.target.value)}/></label><label>운동 종류<select value={kind} onChange={e => setKind(e.target.value)}><option>홈트레이닝</option><option>스트레칭</option><option>러닝</option><option>요가</option><option>필라테스</option></select></label><button className="primary" disabled={!url || !title} onClick={() => onSave({ title, url, note: note || '메모 없음', kind, duration: Number(duration) || 20 })}>보관함에 저장하기 <span>→</span></button></div></div>
+}
+
+function CreatePlaylistModal({ videos, existing, onClose, onDelete, onCreate }: { videos: SavedVideo[]; existing: WorkoutPlaylist | null; onClose: () => void; onDelete?: () => void; onCreate: (playlist: Omit<WorkoutPlaylist, 'id'>) => void }) {
+  const [name, setName] = useState(existing?.name ?? '저녁 운동 루틴'); const [selected, setSelected] = useState<number[]>(existing?.videoIds ?? videos.map(video => video.id))
+  const toggle = (id: number) => setSelected(list => list.includes(id) ? list.filter(item => item !== id) : [...list, id])
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">내 플레이리스트</p><h2>{existing ? '플레이리스트를\n수정해요.' : '운동 영상을\n하나의 루틴으로 묶어요.'}</h2><label>플레이리스트 이름<input value={name} onChange={e => setName(e.target.value)}/></label><div className="playlist-select-list">{videos.map(video => <button key={video.id} className={selected.includes(video.id) ? 'checked' : ''} onClick={() => toggle(video.id)}><span>{selected.includes(video.id) ? '✓' : '＋'}</span>{video.title}</button>)}</div><div className="modal-actions"><button className="primary" disabled={!name || selected.length === 0} onClick={() => onCreate({ name, videoIds: selected })}>{existing ? '수정하기' : '플레이리스트 저장하기'} <span>→</span></button>{existing && <button className="delete-modal" onClick={onDelete}>삭제 <span>×</span></button>}</div></div></div>
+}
