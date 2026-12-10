@@ -90,7 +90,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [sessionComplete, setSessionComplete] = useState(false); const [showCertification, setShowCertification] = useState(false)
   const [videoComplete, setVideoComplete] = useState(false)
   const [exerciseKind, setExerciseKind] = useState('스트레칭')
-  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true)
+  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false)
   const [showChallengePicker, setShowChallengePicker] = useState(false)
   const [showAllChallenges, setShowAllChallenges] = useState(false)
   const [activeChallenge, setActiveChallenge] = useState<Challenge>({ id: 1, name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' })
@@ -193,7 +193,7 @@ function ShareCodeModal({ challenge, onClose }: { challenge: Challenge; onClose:
 }
 
 function NotificationPanel({ onClose }: { onClose: () => void }) {
-  const [items, setItems] = useState([{ icon: '👏', title: '민지가 응원을 보냈어요', detail: '우리의 아침 운동 · 방금 전' }, { icon: '🌿', title: '오늘의 운동을 시작해볼까요?', detail: '우리의 아침 운동 · 20분 전' }, { icon: '✉', title: '새로운 챌린지 초대가 있어요', detail: '초대 코드를 입력해 참여해보세요' }])
+  const [items, setItems] = useState<Array<{ icon: string; title: string; detail: string }>>([])
   return <div className="modal-backdrop notification-backdrop" onClick={onClose}><div className="notification-panel" onClick={e => e.stopPropagation()}><div className="section-title"><h2>알림</h2><button onClick={onClose}>닫기</button></div>{items.length ? items.map((item, index) => <article key={item.title} onClick={() => setItems(list => list.filter((_, i) => i !== index))}><span className="notice-icon">{item.icon}</span><div><strong>{item.title}</strong><small>{item.detail}</small></div></article>) : <p className="empty-notice">모든 알림을 확인했어요.</p>}</div></div>
 }
 
