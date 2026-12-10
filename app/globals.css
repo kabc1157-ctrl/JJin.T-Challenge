@@ -76,3 +76,5 @@ html{background:#e9e4d8}body{min-width:320px;-webkit-font-smoothing:antialiased}
 .auth-switch{align-self:center;background:transparent;border:0;color:#1d5261;font-weight:700;font-size:15px;margin-top:24px;cursor:pointer}
 .auth-loading{align-items:center;color:#1d5261}
 .settings button:last-child{color:#dc6e5c}
+
+.empty-state{margin:28px 0;padding:28px 22px;background:#fff;border:1px solid #ebe7dc;border-radius:28px}.empty-state h2{font-size:28px;line-height:1.25;margin:8px 0 22px;letter-spacing:-.05em}.empty-state .primary{width:100%;justify-content:space-between}
