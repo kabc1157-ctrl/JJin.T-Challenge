@@ -80,3 +80,5 @@ html{background:#e9e4d8}body{min-width:320px;-webkit-font-smoothing:antialiased}
 .empty-state{margin:28px 0;padding:28px 22px;background:#fff;border:1px solid #ebe7dc;border-radius:28px}.empty-state h2{font-size:28px;line-height:1.25;margin:8px 0 22px;letter-spacing:-.05em}.empty-state .primary{width:100%;justify-content:space-between}
 
 .profile-hint{margin:14px auto 0;color:#8f918c;font-size:14px;line-height:1.5;text-align:center}
+
+.tutorial-modal{text-align:left}.tutorial-dots{display:flex;gap:6px;margin-bottom:28px}.tutorial-dots span{width:24px;height:4px;border-radius:9px;background:#e8e5dc}.tutorial-dots span.active{background:#1d5663}.tutorial-body{color:#8f918c;line-height:1.6;margin:0 0 26px}.tutorial-skip{display:block;margin:14px auto 0;border:0;background:none;color:#8f918c}
