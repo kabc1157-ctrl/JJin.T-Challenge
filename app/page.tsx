@@ -107,7 +107,7 @@ async function normalizedDataRequest(method: 'GET' | 'POST', body?: { profile?: 
     return { profile: profiles[0] ? { name: profiles[0].nickname, shape: profiles[0].character_shape, color: profiles[0].character_color } : null, challenges, saved_videos: workout?.saved_videos || [], playlists: workout?.playlists || [] }
   }
   const profile = body?.profile || { name: '', shape: 'star', color: '#EE8068' }
-  await request('account_profiles?on_conflict=user_id', { method: 'POST', body: JSON.stringify({ user_id: userId, nickname: profile.name, character_shape: profile.shape, character_color: profile.color }) })
+  const profileResponse = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile) }); if (!profileResponse.ok) throw new Error(await profileResponse.text())
   const challenges = body?.challenges || []
   if (challenges.length) {
     await request('challenges?on_conflict=id', { method: 'POST', body: JSON.stringify(challenges.map(item => ({ id: item.id, user_id: userId, name: item.name, category: item.type, goal: item.goal, status: item.status }))) })
