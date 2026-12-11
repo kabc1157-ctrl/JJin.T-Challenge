@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
-type Tab = 'home' | 'exercise' | 'me' | 'challenge'
+type Tab = 'home' | 'exercise' | 'me' | 'challenge' | 'chat'
 type Person = { name: string; color: string; shape: 'circle' | 'flower' | 'star' | 'square' | 'triangle'; done: boolean; minutes: number }
 type SavedVideo = { id: number; title: string; url: string; note: string; kind: string; duration?: number }
 type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
@@ -191,9 +191,11 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     {tab === 'exercise' && challengeRecords.length > 0 && activeChallenge.type === '독서' && <section className="reading-page"><p className="eyebrow">오늘의 독서</p><h1>천천히 읽으며<br/><em>오늘의 문장을 만나요</em></h1><div className="reading-card"><div className="book-icon">▤</div><strong>{activeChallenge.goal}</strong><p>오늘 읽을 시간을 정하고<br/>나만의 독서 기록을 남겨보세요.</p><div className="reading-time"><span>{formatTime(seconds)}</span><small>남은 시간</small></div><div className="timer-actions"><button className="secondary" onClick={() => { setRunning(false); setSeconds(20 * 60) }}>리셋</button><button className="primary" onClick={() => setRunning(v => !v)}>{running ? '일시정지' : '독서 시작'} <span>{running ? 'Ⅱ' : '▶'}</span></button></div></div><div className="reading-note"><strong>오늘의 독서 기록</strong><small>독서를 마친 뒤 한 줄 감상을 남겨보세요.</small></div></section>}
     {tab === 'exercise' && challengeRecords.length > 0 && activeChallenge.type !== '독서' && <section className="exercise-page"><p className="eyebrow">오늘의 운동</p><h1>내 몸에 귀 기울이는<br/><em>오늘의 플레이리스트</em></h1>{todayPlaylist.length > 0 && <div className="video-player"><div className={`video-frame ${isVerticalVideo(todayPlaylist[playingIndex].url) ? 'vertical' : ''}`}>{embedUrl(todayPlaylist[playingIndex].url) ? <iframe src={embedUrl(todayPlaylist[playingIndex].url)!} title={todayPlaylist[playingIndex].title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen/> : <a href={todayPlaylist[playingIndex].url} target="_blank">이 링크에서 영상 열기 ↗</a>}</div><strong>{playingIndex + 1}. {todayPlaylist[playingIndex].title}</strong><small>{todayPlaylist[playingIndex].note}</small><div className="playlist-controls"><button className="secondary" disabled={playingIndex === 0} onClick={() => setPlayingIndex(i => i - 1)}>이전 영상</button><button className="primary" onClick={() => setPlayingIndex(i => i < todayPlaylist.length - 1 ? i + 1 : i)}>다음 영상 <span>→</span></button></div><button className="remove-video" onClick={() => removeFromPlaylist(todayPlaylist[playingIndex].id)}>담기 취소 · 오늘의 운동에서 빼기</button><div className="playlist-dots">{todayPlaylist.map((video, i) => <button key={video.id} className={i === playingIndex ? 'selected' : ''} onClick={() => setPlayingIndex(i)}>{i + 1}. {video.title}</button>)}</div></div>}<div className="timer-card"><div className="timer-ring"><span>{formatTime(seconds)}</span><small>남은 시간</small></div><div className="timer-label">자유 운동 <span>· 스트레칭</span></div><div className="timer-actions"><button className="secondary" onClick={() => setSeconds(20 * 60)}>리셋</button><button className="primary" onClick={() => setRunning(v => !v)}>{running ? '일시정지' : seconds === 0 ? '다시 시작' : '운동 시작'} <span>{running ? 'Ⅱ' : '▶'}</span></button></div></div><div className="today-card"><span>오늘 누적 운동 시간</span><strong>0분</strong><div><span className="mini-dot green"/> 아직 기록이 없어요 <b>0분</b></div></div><div className="exercise-options"><button onClick={() => { if (savedVideos.length) { setTodayPlaylist(savedVideos); setPlayingIndex(0); setToast('저장된 영상으로 오늘의 운동을 만들었어요!') } else setToast('마이페이지에서 운동 영상을 먼저 저장해 주세요.') }}><span>▰</span><b>영상 운동</b><small>{savedVideos.length}개의 저장 영상으로 플레이리스트 만들기</small><i>→</i></button><button onClick={() => setTab('me')}><span>♧</span><b>운동 보관함</b><small>저장한 링크와 한 줄 메모 관리</small><i>→</i></button></div></section>}
 
+    {tab === 'chat' && <ChatPage challenge={activeChallenge} />}
+
     {tab === 'me' && <section className="me-page"><div className="profile"><Character person={{ name: profileName, color: profileColor, shape: profileShape, done: false, minutes: 0 }}/><p className="eyebrow">나의 프로필</p><h1>{profileName ? `${profileName}님` : '환영합니다!'} </h1><button className="outline" onClick={() => setShowProfileEdit(true)}>프로필 편집</button>{!profileName && <p className="profile-hint">닉네임을 설정하면 나만의 홈 화면이 완성돼요.</p>}</div><div className="stats"><div><strong>1</strong><small>함께하는 챌린지</small></div><div><strong>6</strong><small>이번 달 운동</small></div><div><strong>148</strong><small>누적 운동 분</small></div></div><div className="settings"><button>알림 설정 <span>→</span></button><button>챌린지 초대 코드 <span>→</span></button><button onClick={onLogout}>로그아웃 <span>→</span></button></div></section>}
 
-    <nav className="bottom-nav"><button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><span>⌂</span>홈</button><button className={tab === 'exercise' ? 'active' : ''} onClick={() => setTab('exercise')}><span>◒</span>챌린지</button><button className={tab === 'me' ? 'active' : ''} onClick={() => setTab('me')}><span>●</span>마이페이지</button></nav>
+    <nav className="bottom-nav"><button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><span>⌂</span>홈</button><button className={tab === 'exercise' ? 'active' : ''} onClick={() => setTab('exercise')}><span>◒</span>챌린지</button><button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}><span>✦</span>채팅</button><button className={tab === 'me' ? 'active' : ''} onClick={() => setTab('me')}><span>●</span>마이페이지</button></nav>
     {tab === 'me' && <section className="playlist-library"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button onClick={() => { loadPlaylist(list); setTab('exercise') }}>재생</button></div></article>)}</section>}
     {showTutorial && <TutorialModal onClose={() => { setCookie('jjin.tutorialSeen', '1'); setShowTutorial(false) }} />}
     {toast && <div className="toast">{toast}</div>}
@@ -262,6 +264,63 @@ function NotificationPanel({ onClose }: { onClose: () => void }) {
 function CertificationModal({ minutes, onClose, onSave }: { minutes: number; onClose: () => void; onSave: () => void }) {
   const [note, setNote] = useState(''); const [isPublic, setIsPublic] = useState(true)
   return <div className="modal-backdrop" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">운동 완료</p><h2>오늘의 운동을<br/>인증할까요?</h2><div className="cert-summary"><strong>{minutes}분</strong><span>자유 운동 · 스트레칭</span></div><label>한 줄 소감<input value={note} onChange={e => setNote(e.target.value)} placeholder="오늘의 기분을 남겨보세요"/></label><label className="check-row"><input type="checkbox" checked={isPublic} onChange={e => setIsPublic(e.target.checked)}/> 챌린지 친구들에게 공개하기</label><button className="primary" onClick={onSave}>운동 인증 남기기 <span>→</span></button></div></div>
+}
+
+function ChatPage({ challenge }: { challenge: Challenge }) {
+  const [conversationId, setConversationId] = useState('')
+  const [messages, setMessages] = useState<Array<{ id: string; body: string; sender_id: string; created_at: string }>>([])
+  const [text, setText] = useState('')
+  const [pushEnabled, setPushEnabled] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const api = async (path: string, options: RequestInit = {}) => {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken()
+    if (!base || !key || !token) throw new Error('로그인 정보가 없어요.')
+    const response = await fetch(base + '/rest/v1/' + path, { ...options, headers: { apikey: key, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(options.headers || {}) } })
+    if (!response.ok) throw new Error('채팅 요청에 실패했어요.')
+    return response
+  }
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      if (!challenge.id) return
+      try {
+        const existing = await api('chat_conversations?select=id&challenge_id=eq.' + challenge.id)
+        const rows = await existing.json()
+        let id = rows[0]?.id as string | undefined
+        const user = currentAuthUser()
+        if (!id && user?.id) {
+          const created = await api('chat_conversations', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ challenge_id: challenge.id, created_by: user.id }) })
+          id = (await created.json())[0]?.id
+          if (id) await api('chat_members', { method: 'POST', body: JSON.stringify({ conversation_id: id, user_id: user.id }) })
+        }
+        if (!id || cancelled) return
+        setConversationId(id)
+        const response = await api('chat_messages?select=id,body,sender_id,created_at&conversation_id=eq.' + id + '&order=created_at.asc')
+        setMessages(await response.json())
+        const prefs = await api('notification_preferences?select=push_enabled&user_id=eq.' + user?.id)
+        const prefRows = await prefs.json()
+        if (prefRows[0] && !cancelled) setPushEnabled(prefRows[0].push_enabled)
+      } catch {}
+    }
+    load()
+    return () => { cancelled = true }
+  }, [challenge.id])
+  const send = async () => {
+    const body = text.trim(); const user = currentAuthUser()
+    if (!body || !conversationId || !user?.id || busy) return
+    setBusy(true)
+    try {
+      const response = await api('chat_messages', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ conversation_id: conversationId, sender_id: user.id, body, mentioned_user_ids: [] }) })
+      setMessages(items => [...items, (await response.json())[0]])
+      setText('')
+    } catch {} finally { setBusy(false) }
+  }
+  const savePush = async (enabled: boolean) => {
+    const user = currentAuthUser(); if (!user?.id) return
+    setPushEnabled(enabled)
+    await api('notification_preferences?on_conflict=user_id', { method: 'POST', body: JSON.stringify({ user_id: user.id, push_enabled: enabled }) }).catch(() => setPushEnabled(!enabled))
+  }
+  return <section className="chat-page"><div className="section-title"><div><p className="eyebrow">우리의 대화</p><h1>채팅</h1></div><button className="outline" onClick={() => savePush(!pushEnabled)}>푸시 {pushEnabled ? 'ON' : 'OFF'}</button></div><p className="chat-caption">{challenge.id ? challenge.name + ' 친구들과 대화해요.' : '챌린지를 만든 뒤 대화를 시작할 수 있어요.'}</p><div className="chat-messages">{messages.length ? messages.map(item => <article key={item.id} className={item.sender_id === currentAuthUser()?.id ? 'mine' : ''}><p>{item.body}</p><small>{new Date(item.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</small></article>) : <p className="chat-empty">아직 대화가 없어요. 첫 메시지를 보내보세요.</p>}</div><div className="chat-compose"><input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send() }} placeholder="@닉네임으로 멘션하기"/><button className="primary" onClick={send} disabled={!text.trim() || busy}>보내기</button></div><p className="chat-notice">멘션된 알림은 푸시를 꺼도 앱 알림함에 남아요. 브라우저의 시스템 알림 차단은 앱에서 해제할 수 없어요.</p></section>
 }
 
 function ChallengePicker({ challenges, activeId, onClose, onSelect }: { challenges: Challenge[]; activeId: string; onClose: () => void; onSelect: (challenge: Challenge) => void }) {
