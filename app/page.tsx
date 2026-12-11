@@ -311,7 +311,8 @@ function ChatPage({ challenge }: { challenge: Challenge }) {
     setBusy(true)
     try {
       const response = await api('chat_messages', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ conversation_id: conversationId, sender_id: user.id, body, mentioned_user_ids: [] }) })
-      setMessages(items => [...items, (await response.json())[0]])
+      const sent = (await response.json())[0]
+      setMessages(items => [...items, sent])
       setText('')
     } catch {} finally { setBusy(false) }
   }
