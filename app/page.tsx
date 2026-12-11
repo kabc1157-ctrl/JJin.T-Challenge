@@ -96,7 +96,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [activeChallenge, setActiveChallenge] = useState<Challenge>({ id: 1, name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' })
   const [profileName, setProfileName] = useState(''); const [profileShape, setProfileShape] = useState<Person['shape']>('star'); const [profileColor, setProfileColor] = useState('#EE8068'); const [showProfileEdit, setShowProfileEdit] = useState(false)
   const [selectedChallenge, setSelectedChallenge] = useState<Challenge | null>(null)
-  const [challengeRecords, setChallengeRecords] = useState<Challenge[]>([])
+  const [challengeRecords, setChallengeRecords] = useState<Challenge[]>([]); const [challengeHydrated, setChallengeHydrated] = useState(false)
   const [showSaveVideo, setShowSaveVideo] = useState(false)
   const [showCreatePlaylist, setShowCreatePlaylist] = useState(false)
   const [editingPlaylist, setEditingPlaylist] = useState<WorkoutPlaylist | null>(null)
@@ -107,6 +107,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [playingIndex, setPlayingIndex] = useState(0)
   const [cheerCount, setCheerCount] = useState(2)
 
+  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('jjin.challenges') || '[]') as Challenge[]; if (saved.length) { setChallengeRecords(saved); setActiveChallenge(saved.find(item => item.status === 'active') || saved[0]) } } catch {} finally { setChallengeHydrated(true) } }, [])
+  useEffect(() => { if (challengeHydrated) localStorage.setItem('jjin.challenges', JSON.stringify(challengeRecords)) }, [challengeRecords, challengeHydrated])
   useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (s <= 1) { setRunning(false); setToast('운동 시간이 끝났어요! 인증을 남겨볼까요?'); return 0 } return s - 1 }), 1000); return () => clearInterval(id) }, [running])
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => clearTimeout(id) }, [toast])
   useEffect(() => { if (localStorage.getItem('jjin.tutorialSeen') !== '1') setShowTutorial(true) }, [])
