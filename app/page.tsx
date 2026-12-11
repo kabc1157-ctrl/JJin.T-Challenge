@@ -91,26 +91,26 @@ async function normalizedDataRequest(method: 'GET' | 'POST', body?: { profile?: 
   const headers = { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }
   const request = async (path: string, options: RequestInit = {}) => { const response = await fetch(`${base}/rest/v1/${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } }); if (!response.ok) throw new Error(`Supabase 요청 실패: ${response.status}`); return response }
   if (method === 'GET') {
-    const [profileResponse, challengesResponse, workoutResponse, readingResponse] = await Promise.all([
+    const [profileResponse, challengesResponse] = await Promise.all([
       request(`account_profiles?select=*&user_id=eq.${userId}`),
-      request(`challenges?select=*&user_id=eq.${userId}&order=created_at.asc`),
-      request('challenge_workout_details?select=*'),
-      request('challenge_reading_details?select=*')
+      request(`challenges?select=*&user_id=eq.${userId}&order=created_at.asc`)
     ])
-    const profiles = await profileResponse.json(); const rows = await challengesResponse.json(); const workouts = await workoutResponse.json(); const readings = await readingResponse.json()
+    const profiles = await profileResponse.json(); const rows = await challengesResponse.json()
     const challenges = rows.map((row: { id: string; name: string; goal: string; category: '운동' | '독서'; status: Challenge['status'] }) => ({ id: row.id, name: row.name, goal: row.goal, type: row.category, status: row.status }))
     const activeId = challenges.find((item: Challenge) => item.status === 'active')?.id || challenges[0]?.id
-    const workout = workouts.find((item: { challenge_id: string }) => item.challenge_id === activeId)
-    return { profile: profiles[0] ? { name: profiles[0].nickname, shape: profiles[0].character_shape, color: profiles[0].character_color } : null, challenges, saved_videos: workout?.saved_videos || [], playlists: workout?.playlists || [], readings }
+    let workouts: Array<{ challenge_id: string; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[] }> = []
+    try { const workoutResponse = await request('challenge_workout_details?select=*'); workouts = await workoutResponse.json() } catch {}
+    const workout = workouts.find(item => item.challenge_id === activeId)
+    return { profile: profiles[0] ? { name: profiles[0].nickname, shape: profiles[0].character_shape, color: profiles[0].character_color } : null, challenges, saved_videos: workout?.saved_videos || [], playlists: workout?.playlists || [] }
   }
   const profile = body?.profile || { name: '', shape: 'star', color: '#EE8068' }
-  await request('account_profiles', { method: 'POST', body: JSON.stringify({ user_id: userId, nickname: profile.name, character_shape: profile.shape, character_color: profile.color }) })
+  await request('account_profiles?on_conflict=user_id', { method: 'POST', body: JSON.stringify({ user_id: userId, nickname: profile.name, character_shape: profile.shape, character_color: profile.color }) })
   const challenges = body?.challenges || []
   if (challenges.length) {
-    await request('challenges', { method: 'POST', body: JSON.stringify(challenges.map(item => ({ id: item.id, user_id: userId, name: item.name, category: item.type, goal: item.goal, status: item.status }))) })
+    await request('challenges?on_conflict=id', { method: 'POST', body: JSON.stringify(challenges.map(item => ({ id: item.id, user_id: userId, name: item.name, category: item.type, goal: item.goal, status: item.status }))) })
     const active = challenges.find(item => item.status === 'active') || challenges[0]
-    if (active?.type === '운동') await request('challenge_workout_details', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, duration_minutes: 30, exercise_kind: '스트레칭', saved_videos: body?.saved_videos || [], playlists: body?.playlists || [] }) })
-    if (active?.type === '독서') await request('challenge_reading_details', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, daily_minutes: 30 }) })
+    if (active?.type === '운동') await request('challenge_workout_details?on_conflict=challenge_id', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, duration_minutes: 30, exercise_kind: '스트레칭', saved_videos: body?.saved_videos || [], playlists: body?.playlists || [] }) })
+    if (active?.type === '독서') await request('challenge_reading_details?on_conflict=challenge_id', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, daily_minutes: 30 }) })
   }
   return true
 }
