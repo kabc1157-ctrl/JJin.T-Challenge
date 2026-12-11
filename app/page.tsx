@@ -9,6 +9,10 @@ type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
 type Challenge = { id: number; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
 type AuthUser = { email: string; access_token: string }
 
+function setCookie(name: string, value: string, maxAge = 60 * 60 * 24 * 30) { document.cookie = name + '=' + encodeURIComponent(value) + '; Max-Age=' + maxAge + '; Path=/; SameSite=Lax' }
+function getCookie(name: string) { const prefix = name + '='; const match = document.cookie.split('; ').find(item => item.startsWith(prefix)); return match ? decodeURIComponent(match.slice(prefix.length)) : '' }
+function removeCookie(name: string) { setCookie(name, '', 0) }
+
 async function supabaseAuth(mode: 'login' | 'signup', email: string, password: string) {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -41,7 +45,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => 
         setMode('login')
       } else {
         const user = { email: data.user?.email || email.trim(), access_token: data.access_token }
-        localStorage.setItem('jjin.auth', JSON.stringify(user))
+        setCookie('jjin.auth', JSON.stringify(user))
         onAuthenticated(user)
       }
     } catch (err) {
@@ -71,14 +75,14 @@ function isVerticalVideo(url: string) { return /youtube\.com\/shorts\//i.test(ur
 export default function Page() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  useEffect(() => { try { const saved = localStorage.getItem('jjin.auth'); if (saved) setAuthUser(JSON.parse(saved)) } catch {} finally { setAuthLoading(false) } }, [])
+  useEffect(() => { try { const saved = getCookie('jjin.auth'); if (saved) setAuthUser(JSON.parse(saved)) } catch {} finally { setAuthLoading(false) } }, [])
   if (authLoading) return <main className="auth-page auth-loading"><p>JJin.T를 준비하고 있어요…</p></main>
   if (!authUser) return <AuthScreen onAuthenticated={setAuthUser} />
-  return <AppContent onLogout={() => { localStorage.removeItem("jjin.auth"); setAuthUser(null) }} />
+  return <AppContent onLogout={() => { removeCookie('jjin.auth'); setAuthUser(null) }} />
 }
 
 
-function authToken() { try { return (JSON.parse(localStorage.getItem('jjin.auth') || 'null') as AuthUser | null)?.access_token || '' } catch { return '' } }
+function authToken() { try { return (JSON.parse(getCookie('jjin.auth') || 'null') as AuthUser | null)?.access_token || '' } catch { return '' } }
 function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
 async function appDataRequest(method: 'GET' | 'POST', body?: Record<string, unknown>) {
   const token = authToken(); const userId = userIdFromToken(token); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -123,7 +127,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   useEffect(() => { if (remoteHydrated) appDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: challengeRecords, saved_videos: savedVideos, playlists }).catch(() => {}) }, [profileName, profileShape, profileColor, challengeRecords, savedVideos, playlists, remoteHydrated])
   useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (s <= 1) { setRunning(false); setToast('운동 시간이 끝났어요! 인증을 남겨볼까요?'); return 0 } return s - 1 }), 1000); return () => clearInterval(id) }, [running])
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => clearTimeout(id) }, [toast])
-  useEffect(() => { if (localStorage.getItem('jjin.tutorialSeen') !== '1') setShowTutorial(true) }, [])
+  useEffect(() => { if (getCookie('jjin.tutorialSeen') !== '1') setShowTutorial(true) }, [])
   useEffect(() => { if (seconds === 0) setSessionComplete(true) }, [seconds])
   useEffect(() => { const ring = document.querySelector('.timer-ring') as HTMLElement | null; if (ring) ring.style.setProperty('--timer-progress', `${Math.max(0, Math.min(100, (seconds / (30 * 60)) * 100))}%`) }, [seconds])
   const progress = useMemo(() => 0, [])
@@ -164,7 +168,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
 
     <nav className="bottom-nav"><button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><span>⌂</span>홈</button><button className={tab === 'exercise' ? 'active' : ''} onClick={() => setTab('exercise')}><span>◒</span>챌린지</button><button className={tab === 'me' ? 'active' : ''} onClick={() => setTab('me')}><span>●</span>마이페이지</button></nav>
     {tab === 'me' && <section className="playlist-library"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button onClick={() => { loadPlaylist(list); setTab('exercise') }}>재생</button></div></article>)}</section>}
-    {showTutorial && <TutorialModal onClose={() => { localStorage.setItem('jjin.tutorialSeen', '1'); setShowTutorial(false) }} />}
+    {showTutorial && <TutorialModal onClose={() => { setCookie('jjin.tutorialSeen', '1'); setShowTutorial(false) }} />}
     {toast && <div className="toast">{toast}</div>}
     {showCreate && <ChallengeModal onClose={() => setShowCreate(false)} onCreate={(challenge) => { const next = { ...challenge, id: Date.now(), status: 'active' as const }; setActiveChallenge(next); setChallengeRecords(items => [...items.filter(item => item.status !== 'active'), next]); setShowCreate(false); setToast(`'${challenge.name}' 챌린지를 만들었어요.`) }} />}
     {showAllChallenges && <ChallengeListModal challenges={challengeRecords} onClose={() => setShowAllChallenges(false)} />}
