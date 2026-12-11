@@ -7,7 +7,7 @@ type Person = { name: string; color: string; shape: 'circle' | 'flower' | 'star'
 type SavedVideo = { id: number; title: string; url: string; note: string; kind: string; duration?: number }
 type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
 type Challenge = { id: number; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
-type AuthUser = { email: string; access_token: string }
+type AuthUser = { id: string; email: string; access_token: string }
 
 function setCookie(name: string, value: string, maxAge = 60 * 60 * 24 * 30) { document.cookie = name + '=' + encodeURIComponent(value) + '; Max-Age=' + maxAge + '; Path=/; SameSite=Lax' }
 function getCookie(name: string) { const prefix = name + '='; const match = document.cookie.split('; ').find(item => item.startsWith(prefix)); return match ? decodeURIComponent(match.slice(prefix.length)) : '' }
@@ -25,7 +25,7 @@ async function supabaseAuth(mode: 'login' | 'signup', email: string, password: s
   })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error_description || data.msg || data.message || '로그인에 실패했어요.')
-  return data as { access_token?: string; user?: { email?: string } }
+  return data as { access_token?: string; user?: { id?: string; email?: string } }
 }
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => void }) {
@@ -44,7 +44,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => 
         setError('가입 확인 메일을 확인한 뒤 로그인해 주세요.')
         setMode('login')
       } else {
-        const user = { email: data.user?.email || email.trim(), access_token: data.access_token }
+        const user = { id: data.user?.id || userIdFromToken(data.access_token), email: data.user?.email || email.trim(), access_token: data.access_token }
         setCookie('jjin.auth', JSON.stringify(user))
         onAuthenticated(user)
       }
@@ -82,10 +82,11 @@ export default function Page() {
 }
 
 
-function authToken() { try { return (JSON.parse(getCookie('jjin.auth') || 'null') as AuthUser | null)?.access_token || '' } catch { return '' } }
+function currentAuthUser() { try { return JSON.parse(getCookie('jjin.auth') || 'null') as AuthUser | null } catch { return null } }
+function authToken() { return currentAuthUser()?.access_token || '' }
 function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
 async function appDataRequest(method: 'GET' | 'POST', body?: Record<string, unknown>) {
-  const token = authToken(); const userId = userIdFromToken(token); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  const token = authToken(); const user = currentAuthUser(); const userId = user?.id || userIdFromToken(token); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   if (!token || !userId || !base || !key) return null
   const url = method === 'GET' ? `${base}/rest/v1/app_data?select=*&user_id=eq.${userId}` : `${base}/rest/v1/app_data`
   const response = await fetch(url, { method, headers: { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {}) }, body: method === 'POST' ? JSON.stringify({ user_id: userId, ...body }) : undefined })
@@ -124,7 +125,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [cheerCount, setCheerCount] = useState(2); const [userDataHydrated, setUserDataHydrated] = useState(false); const [remoteHydrated, setRemoteHydrated] = useState(false)
 
   useEffect(() => { let cancelled = false; appDataRequest('GET').then(data => { if (cancelled) return; if (!data) { setProfileName(''); setProfileShape('star'); setProfileColor('#EE8068'); setChallengeRecords([]); setSavedVideos([]); setPlaylists([]); return } const profile = data.profile || {}; if (profile.name !== undefined) setProfileName(profile.name); if (profile.shape) setProfileShape(profile.shape); if (profile.color) setProfileColor(profile.color); if (Array.isArray(data.challenges)) { setChallengeRecords(data.challenges); if (data.challenges.length) setActiveChallenge(data.challenges.find((item: Challenge) => item.status === 'active') || data.challenges[0]) } if (Array.isArray(data.saved_videos)) setSavedVideos(data.saved_videos); if (Array.isArray(data.playlists)) setPlaylists(data.playlists) }).then(() => { if (!cancelled) setRemoteHydrated(true) }).catch(() => { if (!cancelled) setRemoteHydrated(false) }); return () => { cancelled = true } }, [])
-  useEffect(() => { if (remoteHydrated) appDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: challengeRecords, saved_videos: savedVideos, playlists }).catch(() => {}) }, [profileName, profileShape, profileColor, challengeRecords, savedVideos, playlists, remoteHydrated])
+  useEffect(() => { if (remoteHydrated) appDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: challengeRecords, saved_videos: savedVideos, playlists }).catch(() => setToast('Supabase 저장에 실패했어요. 환경변수를 확인해 주세요.')) }, [profileName, profileShape, profileColor, challengeRecords, savedVideos, playlists, remoteHydrated])
   useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (s <= 1) { setRunning(false); setToast('운동 시간이 끝났어요! 인증을 남겨볼까요?'); return 0 } return s - 1 }), 1000); return () => clearInterval(id) }, [running])
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => clearTimeout(id) }, [toast])
   useEffect(() => { if (getCookie('jjin.tutorialSeen') !== '1') setShowTutorial(true) }, [])
