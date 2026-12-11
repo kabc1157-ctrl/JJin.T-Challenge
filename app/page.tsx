@@ -310,7 +310,7 @@ function ChatPage({ challenge }: { challenge: Challenge }) {
     if (!body || !conversationId || !user?.id || busy) return
     setBusy(true)
     try {
-      const response = await api('chat_messages', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ conversation_id: conversationId, sender_id: user.id, body, mentioned_user_ids: [] }) })
+      const profilesResponse = await api('account_profiles?select=user_id,nickname'); const profiles = await profilesResponse.json() as Array<{ user_id: string; nickname: string }>; const names = Array.from(body.matchAll(/@([^\\s@]+)/g)).map(match => match[1].toLowerCase()); const mentioned_user_ids = profiles.filter(profile => names.includes(profile.nickname.toLowerCase())).map(profile => profile.user_id); const response = await api('chat_messages', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ conversation_id: conversationId, sender_id: user.id, body, mentioned_user_ids }) })
       const sent = (await response.json())[0]
       setMessages(items => [...items, sent])
       setText('')
