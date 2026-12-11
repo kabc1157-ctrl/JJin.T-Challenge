@@ -6,7 +6,7 @@ type Tab = 'home' | 'exercise' | 'me' | 'challenge'
 type Person = { name: string; color: string; shape: 'circle' | 'flower' | 'star' | 'square' | 'triangle'; done: boolean; minutes: number }
 type SavedVideo = { id: number; title: string; url: string; note: string; kind: string; duration?: number }
 type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
-type Challenge = { id: number; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
+type Challenge = { id: string; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
 type AuthUser = { id: string; email: string; access_token: string }
 
 function setCookie(name: string, value: string, maxAge = 60 * 60 * 24 * 30) { document.cookie = name + '=' + encodeURIComponent(value) + '; Max-Age=' + maxAge + '; Path=/; SameSite=Lax' }
@@ -85,13 +85,34 @@ export default function Page() {
 function currentAuthUser() { try { return JSON.parse(getCookie('jjin.auth') || 'null') as AuthUser | null } catch { return null } }
 function authToken() { return currentAuthUser()?.access_token || '' }
 function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
-async function appDataRequest(method: 'GET' | 'POST', body?: Record<string, unknown>) {
+async function normalizedDataRequest(method: 'GET' | 'POST', body?: { profile?: { name: string; shape: string; color: string }; challenges?: Challenge[]; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[] }) {
   const token = authToken(); const user = currentAuthUser(); const userId = user?.id || userIdFromToken(token); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  if (!token || !userId || !base || !key) return null
-  const url = method === 'GET' ? `${base}/rest/v1/app_data?select=*&user_id=eq.${userId}` : `${base}/rest/v1/app_data`
-  const response = await fetch(url, { method, headers: { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {}) }, body: method === 'POST' ? JSON.stringify({ user_id: userId, ...body }) : undefined })
-  if (!response.ok) throw new Error('Supabase 데이터 저장에 실패했어요.')
-  return method === 'GET' ? (await response.json())[0] || null : true
+  if (!token || !userId || !base || !key) throw new Error('Supabase 인증 정보가 없어요.')
+  const headers = { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }
+  const request = async (path: string, options: RequestInit = {}) => { const response = await fetch(`${base}/rest/v1/${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } }); if (!response.ok) throw new Error(`Supabase 요청 실패: ${response.status}`); return response }
+  if (method === 'GET') {
+    const [profileResponse, challengesResponse, workoutResponse, readingResponse] = await Promise.all([
+      request(`account_profiles?select=*&user_id=eq.${userId}`),
+      request(`challenges?select=*&user_id=eq.${userId}&order=created_at.asc`),
+      request('challenge_workout_details?select=*'),
+      request('challenge_reading_details?select=*')
+    ])
+    const profiles = await profileResponse.json(); const rows = await challengesResponse.json(); const workouts = await workoutResponse.json(); const readings = await readingResponse.json()
+    const challenges = rows.map((row: { id: string; name: string; goal: string; category: '운동' | '독서'; status: Challenge['status'] }) => ({ id: row.id, name: row.name, goal: row.goal, type: row.category, status: row.status }))
+    const activeId = challenges.find((item: Challenge) => item.status === 'active')?.id || challenges[0]?.id
+    const workout = workouts.find((item: { challenge_id: string }) => item.challenge_id === activeId)
+    return { profile: profiles[0] ? { name: profiles[0].nickname, shape: profiles[0].character_shape, color: profiles[0].character_color } : null, challenges, saved_videos: workout?.saved_videos || [], playlists: workout?.playlists || [], readings }
+  }
+  const profile = body?.profile || { name: '', shape: 'star', color: '#EE8068' }
+  await request('account_profiles', { method: 'POST', body: JSON.stringify({ user_id: userId, nickname: profile.name, character_shape: profile.shape, character_color: profile.color }) })
+  const challenges = body?.challenges || []
+  if (challenges.length) {
+    await request('challenges', { method: 'POST', body: JSON.stringify(challenges.map(item => ({ id: item.id, user_id: userId, name: item.name, category: item.type, goal: item.goal, status: item.status }))) })
+    const active = challenges.find(item => item.status === 'active') || challenges[0]
+    if (active?.type === '운동') await request('challenge_workout_details', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, duration_minutes: 30, exercise_kind: '스트레칭', saved_videos: body?.saved_videos || [], playlists: body?.playlists || [] }) })
+    if (active?.type === '독서') await request('challenge_reading_details', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, daily_minutes: 30 }) })
+  }
+  return true
 }
 
 function AppContent({ onLogout }: { onLogout: () => void }) {
@@ -110,7 +131,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false)
   const [showChallengePicker, setShowChallengePicker] = useState(false)
   const [showAllChallenges, setShowAllChallenges] = useState(false)
-  const [activeChallenge, setActiveChallenge] = useState<Challenge>({ id: 1, name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' })
+  const [activeChallenge, setActiveChallenge] = useState<Challenge>({ id: '', name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' })
   const [profileName, setProfileName] = useState(''); const [profileShape, setProfileShape] = useState<Person['shape']>('star'); const [profileColor, setProfileColor] = useState('#EE8068'); const [showProfileEdit, setShowProfileEdit] = useState(false)
   const [selectedChallenge, setSelectedChallenge] = useState<Challenge | null>(null)
   const [challengeRecords, setChallengeRecords] = useState<Challenge[]>([]); const [challengeHydrated, setChallengeHydrated] = useState(false)
@@ -124,8 +145,8 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [playingIndex, setPlayingIndex] = useState(0)
   const [cheerCount, setCheerCount] = useState(2); const [userDataHydrated, setUserDataHydrated] = useState(false); const [remoteHydrated, setRemoteHydrated] = useState(false)
 
-  useEffect(() => { let cancelled = false; appDataRequest('GET').then(data => { if (cancelled) return; if (!data) { setProfileName(''); setProfileShape('star'); setProfileColor('#EE8068'); setChallengeRecords([]); setSavedVideos([]); setPlaylists([]); return } const profile = data.profile || {}; if (profile.name !== undefined) setProfileName(profile.name); if (profile.shape) setProfileShape(profile.shape); if (profile.color) setProfileColor(profile.color); if (Array.isArray(data.challenges)) { setChallengeRecords(data.challenges); if (data.challenges.length) setActiveChallenge(data.challenges.find((item: Challenge) => item.status === 'active') || data.challenges[0]) } if (Array.isArray(data.saved_videos)) setSavedVideos(data.saved_videos); if (Array.isArray(data.playlists)) setPlaylists(data.playlists) }).then(() => { if (!cancelled) setRemoteHydrated(true) }).catch(() => { if (!cancelled) setRemoteHydrated(false) }); return () => { cancelled = true } }, [])
-  useEffect(() => { if (remoteHydrated) appDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: challengeRecords, saved_videos: savedVideos, playlists }).catch(() => setToast('Supabase 저장에 실패했어요. 환경변수를 확인해 주세요.')) }, [profileName, profileShape, profileColor, challengeRecords, savedVideos, playlists, remoteHydrated])
+  useEffect(() => { let cancelled = false; normalizedDataRequest('GET').then(data => { if (cancelled) return; if (!data) { setProfileName(''); setProfileShape('star'); setProfileColor('#EE8068'); setChallengeRecords([]); setSavedVideos([]); setPlaylists([]); return } const profile = data.profile || {}; if (profile.name !== undefined) setProfileName(profile.name); if (profile.shape) setProfileShape(profile.shape as Person['shape']); if (profile.color) setProfileColor(profile.color); if (Array.isArray(data.challenges)) { setChallengeRecords(data.challenges); if (data.challenges.length) setActiveChallenge(data.challenges.find((item: Challenge) => item.status === 'active') || data.challenges[0]) } if (Array.isArray(data.saved_videos)) setSavedVideos(data.saved_videos); if (Array.isArray(data.playlists)) setPlaylists(data.playlists) }).then(() => { if (!cancelled) setRemoteHydrated(true) }).catch(() => { if (!cancelled) setRemoteHydrated(false) }); return () => { cancelled = true } }, [])
+  useEffect(() => { if (remoteHydrated) normalizedDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: challengeRecords, saved_videos: savedVideos, playlists }).catch(() => setToast('Supabase 저장에 실패했어요. 환경변수를 확인해 주세요.')) }, [profileName, profileShape, profileColor, challengeRecords, savedVideos, playlists, remoteHydrated])
   useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (s <= 1) { setRunning(false); setToast('운동 시간이 끝났어요! 인증을 남겨볼까요?'); return 0 } return s - 1 }), 1000); return () => clearInterval(id) }, [running])
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => clearTimeout(id) }, [toast])
   useEffect(() => { if (getCookie('jjin.tutorialSeen') !== '1') setShowTutorial(true) }, [])
@@ -171,7 +192,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     {tab === 'me' && <section className="playlist-library"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button onClick={() => { loadPlaylist(list); setTab('exercise') }}>재생</button></div></article>)}</section>}
     {showTutorial && <TutorialModal onClose={() => { setCookie('jjin.tutorialSeen', '1'); setShowTutorial(false) }} />}
     {toast && <div className="toast">{toast}</div>}
-    {showCreate && <ChallengeModal onClose={() => setShowCreate(false)} onCreate={(challenge) => { const next = { ...challenge, id: Date.now(), status: 'active' as const }; setActiveChallenge(next); setChallengeRecords(items => [...items.filter(item => item.status !== 'active'), next]); setShowCreate(false); setToast(`'${challenge.name}' 챌린지를 만들었어요.`) }} />}
+    {showCreate && <ChallengeModal onClose={() => setShowCreate(false)} onCreate={(challenge) => { const next = { ...challenge, id: crypto.randomUUID(), status: 'active' as const }; setActiveChallenge(next); setChallengeRecords(items => [...items.filter(item => item.status !== 'active'), next]); setShowCreate(false); setToast(`'${challenge.name}' 챌린지를 만들었어요.`) }} />}
     {showAllChallenges && <ChallengeListModal challenges={challengeRecords} onClose={() => setShowAllChallenges(false)} />}
     {tab === 'me' && <button className="invite-card" onClick={() => setShowInviteModal(true)}><span className="invite-card-icon">✉</span><span><strong>새로운 챌린지 초대가 있어요</strong><small>초대 코드를 입력해 참여해보세요</small></span><b>→</b></button>}
     {showProfileEdit && <ProfileEditModal name={profileName} shape={profileShape} color={profileColor} onClose={() => setShowProfileEdit(false)} onSave={(name, shape, color) => { setProfileName(name); setProfileShape(shape); setProfileColor(color); setShowProfileEdit(false); setToast('프로필을 수정했어요.') }} />}
