@@ -86,8 +86,11 @@ function currentAuthUser() { try { return JSON.parse(getCookie('jjin.auth') || '
 function authToken() { return currentAuthUser()?.access_token || '' }
 function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
 async function normalizedDataRequest(method: 'GET' | 'POST', body?: { profile?: { name: string; shape: string; color: string }; challenges?: Challenge[]; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[] }) {
-  const token = authToken(); const user = currentAuthUser(); const userId = user?.id || userIdFromToken(token); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  if (!token || !userId || !base || !key) throw new Error('Supabase 인증 정보가 없어요.')
+  const token = authToken(); const user = currentAuthUser(); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  if (!token || !base || !key) throw new Error('Supabase 인증 정보가 없어요.')
+  const authResponse = await fetch(`${base}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } }); if (!authResponse.ok) throw new Error(`Supabase 사용자 확인 실패: ${authResponse.status}`)
+  const authData = await authResponse.json() as { id?: string; email?: string }; const userId = authData.id || user?.id || userIdFromToken(token); if (!userId) throw new Error('Supabase 사용자 ID를 확인할 수 없어요.')
+  if (!user?.id || user.id !== userId) setCookie('jjin.auth', JSON.stringify({ ...(user || {}), id: userId, email: authData.email || user?.email || '', access_token: token }))
   const headers = { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }
   const request = async (path: string, options: RequestInit = {}) => { const response = await fetch(`${base}/rest/v1/${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } }); if (!response.ok) throw new Error(`Supabase 요청 실패: ${response.status}`); return response }
   if (method === 'GET') {
