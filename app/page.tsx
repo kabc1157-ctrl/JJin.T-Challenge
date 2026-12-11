@@ -257,8 +257,22 @@ function ShareCodeModal({ challenge, onClose }: { challenge: Challenge; onClose:
 }
 
 function NotificationPanel({ onClose }: { onClose: () => void }) {
-  const [items, setItems] = useState<Array<{ icon: string; title: string; detail: string }>>([])
-  return <div className="modal-backdrop notification-backdrop" onClick={onClose}><div className="notification-panel" onClick={e => e.stopPropagation()}><div className="section-title"><h2>알림</h2><button onClick={onClose}>닫기</button></div>{items.length ? items.map((item, index) => <article key={item.title} onClick={() => setItems(list => list.filter((_, i) => i !== index))}><span className="notice-icon">{item.icon}</span><div><strong>{item.title}</strong><small>{item.detail}</small></div></article>) : <p className="empty-notice">모든 알림을 확인했어요.</p>}</div></div>
+  const [items, setItems] = useState<Array<{ id: string; kind: string; title: string; body: string; read_at: string | null }>>([])
+  useEffect(() => {
+    const load = async () => {
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken()
+      if (!base || !key || !token) return
+      const response = await fetch(base + '/rest/v1/app_notifications?select=id,kind,title,body,read_at&order=created_at.desc', { headers: { apikey: key, Authorization: 'Bearer ' + token } })
+      if (response.ok) setItems(await response.json())
+    }
+    load()
+  }, [])
+  const read = async (id: string) => {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken()
+    if (base && key && token) await fetch(base + '/rest/v1/app_notifications?id=eq.' + id, { method: 'PATCH', headers: { apikey: key, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ read_at: new Date().toISOString() }) })
+    setItems(list => list.filter(item => item.id !== id))
+  }
+  return <div className="modal-backdrop notification-backdrop" onClick={onClose}><div className="notification-panel" onClick={e => e.stopPropagation()}><div className="section-title"><h2>알림</h2><button onClick={onClose}>닫기</button></div>{items.length ? items.map(item => <article key={item.id} onClick={() => read(item.id)}><span className="notice-icon">{item.kind === 'mention' ? '@' : '✦'}</span><div><strong>{item.title}</strong><small>{item.body}</small></div></article>) : <p className="empty-notice">모든 알림을 확인했어요.</p>}</div></div>
 }
 
 function CertificationModal({ minutes, onClose, onSave }: { minutes: number; onClose: () => void; onSave: () => void }) {
