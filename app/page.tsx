@@ -106,7 +106,7 @@ async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: {
     const workout = workouts.find(item => item.challenge_id === activeId)
     return { profile: profiles[0] ? { name: profiles[0].nickname, shape: profiles[0].character_shape, color: profiles[0].character_color } : null, challenges, saved_videos: workout?.saved_videos || [], playlists: workout?.playlists || [] }
   }
-  if (method === 'DELETE') { if (!body?.challenge_id) throw new Error('삭제할 챌린지가 없어요.'); await request(`challenges?id=eq.${body.challenge_id}&user_id=eq.${userId}`, { method: 'DELETE' }); return true }
+  if (method === 'DELETE') { if (!body?.challenge_id) throw new Error('삭제할 챌린지가 없어요.'); const conversationsResponse = await request(`chat_conversations?select=id&challenge_id=eq.${body.challenge_id}`); const conversations = await conversationsResponse.json() as Array<{ id: string }>; for (const conversation of conversations) { const membersResponse = await request(`chat_members?select=user_id&conversation_id=eq.${conversation.id}`); const members = await membersResponse.json() as Array<{ user_id: string }>; if (members.some(member => member.user_id !== userId)) throw new Error('참여자가 있는 챌린지는 삭제할 수 없어요.'); } await request(`challenges?id=eq.${body.challenge_id}&user_id=eq.${userId}`, { method: 'DELETE' }); return true }
   const profile = body?.profile || { name: '', shape: 'star', color: '#EE8068' }
   const profileResponse = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile) }); if (!profileResponse.ok) throw new Error(await profileResponse.text())
   const challenges = body?.challenges || []
