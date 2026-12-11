@@ -77,6 +77,18 @@ export default function Page() {
   return <AppContent onLogout={() => { localStorage.removeItem("jjin.auth"); setAuthUser(null) }} />
 }
 
+
+function authToken() { try { return (JSON.parse(localStorage.getItem('jjin.auth') || 'null') as AuthUser | null)?.access_token || '' } catch { return '' } }
+function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
+async function appDataRequest(method: 'GET' | 'POST', body?: Record<string, unknown>) {
+  const token = authToken(); const userId = userIdFromToken(token); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  if (!token || !userId || !base || !key) return null
+  const url = method === 'GET' ? `${base}/rest/v1/app_data?select=*&user_id=eq.${userId}` : `${base}/rest/v1/app_data`
+  const response = await fetch(url, { method, headers: { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {}) }, body: method === 'POST' ? JSON.stringify({ user_id: userId, ...body }) : undefined })
+  if (!response.ok) throw new Error('Supabase 데이터 저장에 실패했어요.')
+  return method === 'GET' ? (await response.json())[0] || null : true
+}
+
 function AppContent({ onLogout }: { onLogout: () => void }) {
   const [tab, setTab] = useState<Tab>('home')
   const [seconds, setSeconds] = useState(30 * 60)
@@ -105,13 +117,15 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const [playlists, setPlaylists] = useState<WorkoutPlaylist[]>([])
   const [selectedPlaylistId, setSelectedPlaylistId] = useState(0)
   const [playingIndex, setPlayingIndex] = useState(0)
-  const [cheerCount, setCheerCount] = useState(2); const [userDataHydrated, setUserDataHydrated] = useState(false)
+  const [cheerCount, setCheerCount] = useState(2); const [userDataHydrated, setUserDataHydrated] = useState(false); const [remoteHydrated, setRemoteHydrated] = useState(false)
 
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('jjin.challenges') || '[]') as Challenge[]; if (saved.length) { setChallengeRecords(saved); setActiveChallenge(saved.find(item => item.status === 'active') || saved[0]) } const profile = JSON.parse(localStorage.getItem('jjin.profile') || 'null') as { name?: string; shape?: Person['shape']; color?: string } | null; if (profile) { if (profile.name !== undefined) setProfileName(profile.name); if (profile.shape) setProfileShape(profile.shape); if (profile.color) setProfileColor(profile.color) } const savedVideosData = JSON.parse(localStorage.getItem('jjin.savedVideos') || '[]') as SavedVideo[]; const playlistsData = JSON.parse(localStorage.getItem('jjin.playlists') || '[]') as WorkoutPlaylist[]; setSavedVideos(savedVideosData); setPlaylists(playlistsData) } catch {} finally { setChallengeHydrated(true); setUserDataHydrated(true) } }, [])
   useEffect(() => { if (challengeHydrated) localStorage.setItem('jjin.challenges', JSON.stringify(challengeRecords)) }, [challengeRecords, challengeHydrated])
   useEffect(() => { if (!userDataHydrated) return; localStorage.setItem('jjin.profile', JSON.stringify({ name: profileName, shape: profileShape, color: profileColor })) }, [profileName, profileShape, profileColor, userDataHydrated])
   useEffect(() => { if (userDataHydrated) localStorage.setItem('jjin.savedVideos', JSON.stringify(savedVideos)) }, [savedVideos, userDataHydrated])
   useEffect(() => { if (userDataHydrated) localStorage.setItem('jjin.playlists', JSON.stringify(playlists)) }, [playlists, userDataHydrated])
+  useEffect(() => { let cancelled = false; appDataRequest('GET').then(data => { if (cancelled || !data) return; const profile = data.profile || {}; if (profile.name !== undefined) setProfileName(profile.name); if (profile.shape) setProfileShape(profile.shape); if (profile.color) setProfileColor(profile.color); if (Array.isArray(data.challenges)) { setChallengeRecords(data.challenges); if (data.challenges.length) setActiveChallenge(data.challenges.find((item: Challenge) => item.status === 'active') || data.challenges[0]) } if (Array.isArray(data.saved_videos)) setSavedVideos(data.saved_videos); if (Array.isArray(data.playlists)) setPlaylists(data.playlists) }).catch(() => {}).finally(() => { if (!cancelled) setRemoteHydrated(true) }); return () => { cancelled = true } }, [])
+  useEffect(() => { if (remoteHydrated) appDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: challengeRecords, saved_videos: savedVideos, playlists }).catch(() => {}) }, [profileName, profileShape, profileColor, challengeRecords, savedVideos, playlists, remoteHydrated])
   useEffect(() => { if (!running) return; const id = window.setInterval(() => setSeconds(s => { if (s <= 1) { setRunning(false); setToast('운동 시간이 끝났어요! 인증을 남겨볼까요?'); return 0 } return s - 1 }), 1000); return () => clearInterval(id) }, [running])
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 2600); return () => clearTimeout(id) }, [toast])
   useEffect(() => { if (localStorage.getItem('jjin.tutorialSeen') !== '1') setShowTutorial(true) }, [])
