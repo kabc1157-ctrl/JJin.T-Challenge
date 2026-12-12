@@ -176,6 +176,26 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   const loadPlaylist = (playlist: WorkoutPlaylist) => { setSelectedPlaylistId(playlist.id) }
   const playSelectedPlaylist = () => { const playlist = playlists.find(list => list.id === selectedPlaylistId); if (!playlist) return; const videos = playlist.videoIds.map(id => savedVideos.find(video => video.id === id)).filter(Boolean) as SavedVideo[]; setTodayPlaylist(videos); setPlayingIndex(0); setToast(`'${playlist.name}' 플레이리스트를 재생해요.`) }
   const deleteSavedVideo = (id: number) => { setSavedVideos(items => items.filter(item => item.id !== id)); setTodayPlaylist(items => items.filter(item => item.id !== id)); setPlaylists(items => items.map(list => ({ ...list, videoIds: list.videoIds.filter(videoId => videoId !== id) }))); setToast('운동 보관함에서 영상을 삭제했어요.') }
+  const joinInvitation = async (code: string) => {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken(); const user = currentAuthUser()
+    if (!base || !key || !token || !user?.id) { setToast('로그인 세션이 없어요. 다시 로그인해 주세요.'); return }
+    try {
+      const headers = { apikey: key, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+      const invitationResponse = await fetch(base + '/rest/v1/challenge_invitations?select=id,challenge_id&invite_token=eq.' + encodeURIComponent(code) + '&status=eq.pending', { headers })
+      if (!invitationResponse.ok) throw new Error('초대 코드를 확인할 수 없어요.')
+      const invitations = await invitationResponse.json() as Array<{ id: string; challenge_id: string }>
+      const invitation = invitations[0]; if (!invitation) throw new Error('유효하지 않거나 이미 처리된 초대 코드예요.')
+      const participantResponse = await fetch(base + '/rest/v1/challenge_participants', { method: 'POST', headers: { ...headers, Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ challenge_id: invitation.challenge_id, user_id: user.id }) })
+      if (!participantResponse.ok) throw new Error('챌린지 참여에 실패했어요.')
+      const updateResponse = await fetch(base + '/rest/v1/challenge_invitations?id=eq.' + invitation.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'accepted', accepted_at: new Date().toISOString() }) })
+      if (!updateResponse.ok) throw new Error('초대 상태 저장에 실패했어요.')
+      const challengeResponse = await fetch(base + '/rest/v1/challenges?select=id,name,goal,category,status&id=eq.' + invitation.challenge_id, { headers })
+      const rows = await challengeResponse.json() as Array<{ id: string; name: string; goal: string; category: '운동' | '독서'; status: Challenge['status'] }>
+      const joined = rows[0]; if (joined) { const next = { id: joined.id, name: joined.name, goal: joined.goal, type: joined.category, status: joined.status }; setChallengeRecords(items => [...items.filter(item => item.id !== next.id), next]); setActiveChallenge(next); setSelectedChallenge(next) }
+      setShowInviteModal(false); setToast('챌린지에 참여했어요.')
+    } catch (error) { setToast(error instanceof Error ? error.message : '초대 코드 처리에 실패했어요.') }
+  }
+
   const handleShellClick = (event: React.MouseEvent<HTMLElement>) => { const target = event.target as HTMLElement; const button = target.closest('.exercise-options button'); if (tab === 'exercise' && button?.textContent?.includes('운동 보관함')) { setSelectedChallenge(activeChallenge); setTab('challenge') } if (tab === 'exercise' && target.closest('.timer-actions .secondary')) { setRunning(false); setSessionComplete(false); setSeconds(30 * 60) } }
 
   return <main className="shell" onClick={handleShellClick}>
@@ -218,7 +238,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     {tab === 'me' && <button className="invite-card" onClick={() => setShowInviteModal(true)}><span className="invite-card-icon">✉</span><span><strong>새로운 챌린지 초대가 있어요</strong><small>초대 코드를 입력해 참여해보세요</small></span><b>→</b></button>}
     {showProfileEdit && <ProfileEditModal name={profileName} shape={profileShape} color={profileColor} onClose={() => setShowProfileEdit(false)} onSave={async (name, shape, color) => { try { await normalizedDataRequest('POST', { profile: { name, shape, color }, challenges: challengeRecords, saved_videos: savedVideos, playlists }); setProfileName(name); setProfileShape(shape); setProfileColor(color); setShowProfileEdit(false); setToast('프로필을 저장했어요.') } catch (error) { setToast(error instanceof Error ? error.message : '프로필 저장에 실패했어요.') } }} />}
     {showEditChallenge && selectedChallenge && <EditChallengeModal challenge={selectedChallenge} onClose={() => setShowEditChallenge(false)} onSave={(updated) => { setSelectedChallenge(updated); setActiveChallenge(updated); setChallengeRecords(items => items.map(item => item.id === updated.id ? updated : item)); setShowEditChallenge(false); setToast('챌린지를 수정했어요.') }} onDelete={async () => { try { await normalizedDataRequest('DELETE', { challenge_id: selectedChallenge.id }); setChallengeRecords(items => items.filter(item => item.id !== selectedChallenge.id)); setSelectedChallenge(null); setActiveChallenge({ id: '', name: '우리의 아침 운동', goal: '주 3회 · 하루 30분 운동', type: '운동', status: 'active' }); setShowEditChallenge(false); setToast('챌린지를 삭제했어요.') } catch (error) { setToast(error instanceof Error ? error.message : '챌린지 삭제에 실패했어요.') } }} />}
-    {showInviteModal && <InviteCodeModal onClose={() => setShowInviteModal(false)} onJoin={(code) => { setShowInviteModal(false); setToast(`${code} 초대 코드를 확인했어요.`) }} />}
+    {showInviteModal && <InviteCodeModal onClose={() => setShowInviteModal(false)} onJoin={joinInvitation} />}
     {showShareCode && selectedChallenge && <ShareCodeModal challenge={selectedChallenge} onClose={() => setShowShareCode(false)} />}
     {showNotifications && <NotificationPanel onClose={() => setShowNotifications(false)} />}
     {tab === 'exercise' && sessionComplete && <button className="certify-trigger" onClick={() => setShowCertification(true)}>운동 인증하기 <span>→</span></button>}
