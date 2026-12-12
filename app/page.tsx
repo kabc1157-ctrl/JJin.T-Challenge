@@ -7,7 +7,7 @@ type Person = { name: string; color: string; shape: 'circle' | 'flower' | 'star'
 type SavedVideo = { id: number; title: string; url: string; note: string; kind: string; duration?: number }
 type WorkoutPlaylist = { id: number; name: string; videoIds: number[] }
 type Challenge = { id: string; name: string; goal: string; type: '운동' | '독서'; status: 'active' | 'completed' | 'paused' }
-type AuthUser = { id: string; email: string; access_token: string }
+type AuthUser = { id: string; email: string; access_token: string; refresh_token?: string }
 
 function setCookie(name: string, value: string, maxAge = 60 * 60 * 24 * 30) { document.cookie = name + '=' + encodeURIComponent(value) + '; Max-Age=' + maxAge + '; Path=/; SameSite=Lax' }
 function getCookie(name: string) { const prefix = name + '='; const match = document.cookie.split('; ').find(item => item.startsWith(prefix)); return match ? decodeURIComponent(match.slice(prefix.length)) : '' }
@@ -25,7 +25,7 @@ async function supabaseAuth(mode: 'login' | 'signup', email: string, password: s
   })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error_description || data.msg || data.message || '로그인에 실패했어요.')
-  return data as { access_token?: string; user?: { id?: string; email?: string } }
+  return data as { access_token?: string; refresh_token?: string; user?: { id?: string; email?: string } }
 }
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => void }) {
@@ -44,7 +44,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => 
         setError('가입 확인 메일을 확인한 뒤 로그인해 주세요.')
         setMode('login')
       } else {
-        const user = { id: data.user?.id || userIdFromToken(data.access_token), email: data.user?.email || email.trim(), access_token: data.access_token }
+        const user = { id: data.user?.id || userIdFromToken(data.access_token), email: data.user?.email || email.trim(), access_token: data.access_token, refresh_token: data.refresh_token }
         setCookie('jjin.auth', JSON.stringify(user))
         onAuthenticated(user)
       }
@@ -86,11 +86,21 @@ function currentAuthUser() { try { return JSON.parse(getCookie('jjin.auth') || '
 function authToken() { return currentAuthUser()?.access_token || '' }
 function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
 async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: { profile?: { name: string; shape: string; color: string }; challenges?: Challenge[]; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[]; invite_email?: string; invite_emails?: string[]; challenge_id?: string }) {
-  const token = authToken(); const user = currentAuthUser(); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  let token = authToken(); const user = currentAuthUser(); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   if (!token || !base || !key) throw new Error('Supabase 인증 정보가 없어요.')
-  const authResponse = await fetch(`${base}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } }); if (!authResponse.ok) throw new Error(`Supabase 사용자 확인 실패: ${authResponse.status}`)
+  let authResponse = await fetch(`${base}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } })
+  if (authResponse.status === 401 || authResponse.status === 403) {
+    if (!user?.refresh_token) throw new Error('로그인 세션이 만료됐어요. 다시 로그인해 주세요.')
+    const refreshResponse = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: user.refresh_token }) })
+    if (!refreshResponse.ok) throw new Error('로그인 세션이 만료됐어요. 다시 로그인해 주세요.')
+    const refreshed = await refreshResponse.json() as { access_token: string; refresh_token?: string; user?: { id?: string; email?: string } }
+    token = refreshed.access_token
+    setCookie('jjin.auth', JSON.stringify({ ...user, access_token: token, refresh_token: refreshed.refresh_token || user.refresh_token, id: refreshed.user?.id || user.id, email: refreshed.user?.email || user.email }))
+    authResponse = await fetch(`${base}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } })
+  }
+  if (!authResponse.ok) throw new Error(`Supabase 사용자 확인 실패: ${authResponse.status}`)
   const authData = await authResponse.json() as { id?: string; email?: string }; const userId = authData.id || user?.id || userIdFromToken(token); if (!userId) throw new Error('Supabase 사용자 ID를 확인할 수 없어요.')
-  if (!user?.id || user.id !== userId) setCookie('jjin.auth', JSON.stringify({ ...(user || {}), id: userId, email: authData.email || user?.email || '', access_token: token }))
+  if (!user?.id || user.id !== userId || user.access_token !== token) setCookie('jjin.auth', JSON.stringify({ ...(user || {}), id: userId, email: authData.email || user?.email || '', access_token: token }))
   const headers = { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }
   const request = async (path: string, options: RequestInit = {}) => { const response = await fetch(`${base}/rest/v1/${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } }); if (!response.ok) { const detail = await response.text(); throw new Error(`Supabase 요청 실패 (${response.status}): ${detail.slice(0, 180)}`) } return response }
   if (method === 'GET') {
