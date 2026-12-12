@@ -94,11 +94,15 @@ async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: {
   const headers = { apikey: key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }
   const request = async (path: string, options: RequestInit = {}) => { const response = await fetch(`${base}/rest/v1/${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } }); if (!response.ok) throw new Error(`Supabase 요청 실패: ${response.status}`); return response }
   if (method === 'GET') {
-    const [profileResponse, challengesResponse] = await Promise.all([
+    const [profileResponse, challengesResponse, participantResponse] = await Promise.all([
       request(`account_profiles?select=*&user_id=eq.${userId}`),
-      request(`challenges?select=*&user_id=eq.${userId}&order=created_at.asc`)
+      request(`challenges?select=*&user_id=eq.${userId}&order=created_at.asc`),
+      request(`challenge_participants?select=challenge_id&user_id=eq.${userId}`)
     ])
-    const profiles = await profileResponse.json(); const rows = await challengesResponse.json()
+    const profiles = await profileResponse.json(); const ownerRows = await challengesResponse.json(); const participantRows = await participantResponse.json() as Array<{ challenge_id: string }>
+    const participantIds = participantRows.map(row => row.challenge_id)
+    const joinedRows = participantIds.length ? await (await request(`challenges?select=*&id=in.(${participantIds.join(',')})`)).json() : []
+    const rows = [...ownerRows, ...joinedRows.filter((joined: { id: string }) => !ownerRows.some((owned: { id: string }) => owned.id === joined.id))]
     const challenges = rows.map((row: { id: string; name: string; goal: string; category: '운동' | '독서'; status: Challenge['status'] }) => ({ id: row.id, name: row.name, goal: row.goal, type: row.category, status: row.status }))
     const activeId = challenges.find((item: Challenge) => item.status === 'active')?.id || challenges[0]?.id
     let workouts: Array<{ challenge_id: string; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[] }> = []
