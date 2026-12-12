@@ -85,7 +85,7 @@ export default function Page() {
 function currentAuthUser() { try { return JSON.parse(getCookie('jjin.auth') || 'null') as AuthUser | null } catch { return null } }
 function authToken() { return currentAuthUser()?.access_token || '' }
 function userIdFromToken(token: string) { try { const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return payload.sub as string } catch { return '' } }
-async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: { profile?: { name: string; shape: string; color: string }; challenges?: Challenge[]; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[]; invite_email?: string; invite_emails?: string[]; challenge_id?: string }) {
+async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: { profile?: { name: string; shape: string; color: string }; challenges?: Challenge[]; saved_videos?: SavedVideo[]; playlists?: WorkoutPlaylist[]; invite_email?: string; invite_emails?: string[]; invite_token?: string; challenge_id?: string }) {
   let token = authToken(); const user = currentAuthUser(); const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   if (!token || !base || !key) throw new Error('Supabase 인증 정보가 없어요.')
   let authResponse = await fetch(`${base}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } })
@@ -129,7 +129,7 @@ async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: {
     const active = challenges.find(item => item.status === 'active') || challenges[0]
     if (active?.type === '운동') await request('challenge_workout_details?on_conflict=challenge_id', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, duration_minutes: 30, exercise_kind: '스트레칭', saved_videos: body?.saved_videos || [], playlists: body?.playlists || [] }) })
     if (active?.type === '독서') await request('challenge_reading_details?on_conflict=challenge_id', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, daily_minutes: 30 }) })
-    const inviteEmails = Array.from(new Set([...(body?.invite_emails || []), body?.invite_email || ''].map(email => email.trim().toLowerCase()).filter(Boolean))); for (const invitee_email of inviteEmails) await request('challenge_invitations', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, inviter_user_id: userId, invitee_email }) })
+    const inviteEmails = Array.from(new Set([...(body?.invite_emails || []), body?.invite_email || ''].map(email => email.trim().toLowerCase()).filter(Boolean))); for (const invitee_email of inviteEmails) await request('challenge_invitations', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, inviter_user_id: userId, invitee_email, ...(body?.invite_token ? { invite_token: body.invite_token } : {}) }) })
   }
   return true
 }
@@ -229,7 +229,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     {tab === 'me' && <section className="playlist-library"><div className="section-title"><h2>내 플레이리스트</h2><button onClick={() => { setEditingPlaylist(null); setShowCreatePlaylist(true) }}>＋ 만들기</button></div>{playlists.map(list => <article key={list.id}><div><strong>{list.name}</strong><small>{list.videoIds.length}개 영상 · 저장된 운동 루틴</small></div><div className="playlist-card-actions"><button className="edit-playlist" onClick={() => { setEditingPlaylist(list); setShowCreatePlaylist(true) }}>수정</button><button onClick={() => { loadPlaylist(list); setTab('exercise') }}>재생</button></div></article>)}</section>}
     {showTutorial && <TutorialModal onClose={() => { setCookie('jjin.tutorialSeen', '1'); setShowTutorial(false) }} />}
     {toast && <div className="toast">{toast}</div>}
-    {showCreate && <ChallengeModal onClose={() => setShowCreate(false)} onCreate={async (challenge) => { const { inviteEmails, ...challengeData } = challenge; const next = { ...challengeData, id: crypto.randomUUID(), status: 'active' as const }; try { await normalizedDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: [next], saved_videos: savedVideos, playlists, invite_emails: inviteEmails || [] }); setActiveChallenge(next); setChallengeRecords(items => [...items.filter(item => item.id !== next.id), next]); setShowCreate(false); setToast(`'${challenge.name}' 챌린지를 만들었어요.`) } catch (error) { setShowCreate(false); setToast(error instanceof Error ? error.message : '챌린지 저장에 실패했어요.') } }} />}
+    {showCreate && <ChallengeModal onClose={() => setShowCreate(false)} onCreate={async (challenge) => { const { inviteEmails, ...challengeData } = challenge; const next = { ...challengeData, id: crypto.randomUUID(), status: 'active' as const }; try { await normalizedDataRequest('POST', { profile: { name: profileName, shape: profileShape, color: profileColor }, challenges: [next], saved_videos: savedVideos, playlists, invite_emails: inviteEmails || [], invite_token: inviteEmails?.length ? crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase() : undefined }); setActiveChallenge(next); setChallengeRecords(items => [...items.filter(item => item.id !== next.id), next]); setShowCreate(false); setToast(`'${challenge.name}' 챌린지를 만들었어요.`) } catch (error) { setShowCreate(false); setToast(error instanceof Error ? error.message : '챌린지 저장에 실패했어요.') } }} />}
     {showAllChallenges && <ChallengeListModal challenges={challengeRecords} onClose={() => setShowAllChallenges(false)} />}
     {tab === 'me' && <button className="invite-card" onClick={() => setShowInviteModal(true)}><span className="invite-card-icon">✉</span><span><strong>새로운 챌린지 초대가 있어요</strong><small>초대 코드를 입력해 참여해보세요</small></span><b>→</b></button>}
     {showProfileEdit && <ProfileEditModal name={profileName} shape={profileShape} color={profileColor} onClose={() => setShowProfileEdit(false)} onSave={async (name, shape, color) => { try { await normalizedDataRequest('POST', { profile: { name, shape, color }, challenges: challengeRecords, saved_videos: savedVideos, playlists }); setProfileName(name); setProfileShape(shape); setProfileColor(color); setShowProfileEdit(false); setToast('프로필을 저장했어요.') } catch (error) { setToast(error instanceof Error ? error.message : '프로필 저장에 실패했어요.') } }} />}
@@ -284,7 +284,17 @@ function InviteCodeModal({ onClose, onJoin }: { onClose: () => void; onJoin: (co
 }
 
 function ShareCodeModal({ challenge, onClose }: { challenge: Challenge; onClose: () => void }) {
-  return <div className="modal-backdrop" onClick={onClose}><div className="modal share-code-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">{challenge.name}</p><h2>친구를 초대해<br/>같이 시작해요.</h2><p className="share-code-label">초대 코드</p><strong className="share-code">JJIN-2026</strong><button className="primary" onClick={onClose}>확인 <span>✓</span></button></div></div>
+  const [code, setCode] = useState('불러오는 중…')
+  useEffect(() => {
+    const load = async () => {
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken()
+      if (!base || !key || !token) return
+      const response = await fetch(base + '/rest/v1/challenge_invitations?select=invite_token&challenge_id=eq.' + challenge.id + '&status=eq.pending&limit=1', { headers: { apikey: key, Authorization: 'Bearer ' + token } })
+      if (response.ok) { const rows = await response.json(); if (rows[0]?.invite_token) setCode(rows[0].invite_token) }
+    }
+    load()
+  }, [challenge.id])
+  return <div className="modal-backdrop" onClick={onClose}><div className="modal share-code-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={onClose}>×</button><p className="eyebrow">{challenge.name}</p><h2>친구를 초대해<br/>같이 시작해요.</h2><p className="share-code-label">초대 코드</p><strong className="share-code">{code}</strong><button className="primary" onClick={onClose}>확인 <span>✓</span></button></div></div>
 }
 
 function NotificationPanel({ onClose }: { onClose: () => void }) {
