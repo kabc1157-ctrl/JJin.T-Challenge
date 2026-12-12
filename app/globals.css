@@ -97,3 +97,5 @@ html{background:#e9e4d8}body{min-width:320px;-webkit-font-smoothing:antialiased}
 .bottom-nav button:nth-child(3) span::after{content:'▱';font-size:25px}
 .bottom-nav button:nth-child(4) span::after{content:'👤';font-size:22px}
 .bottom-nav button:nth-child(4) span::before{display:none}
+
+.invite-email-row{display:flex;gap:8px}.invite-email-row input{min-width:0;flex:1}.invite-email-row button,.invite-email-list button{border:0;border-radius:12px;background:#e8f0e8;color:var(--green);padding:0 14px;font-weight:700}.invite-email-list{display:flex;flex-wrap:wrap;gap:7px;margin:-8px 0 16px}.invite-email-list button{padding:8px 10px;font-size:12px}.notice-actions{display:flex;gap:8px;margin-top:9px}.notice-actions button,.notice-read{border:0;border-radius:999px;padding:7px 13px;background:#e8f0e8;color:var(--green);font-weight:700;font-size:12px}.notice-actions button:last-child{background:#f1f0eb;color:#8a897f}.notice-read{margin-top:8px}
