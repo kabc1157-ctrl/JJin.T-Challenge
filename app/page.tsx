@@ -258,22 +258,36 @@ function ShareCodeModal({ challenge, onClose }: { challenge: Challenge; onClose:
 }
 
 function NotificationPanel({ onClose }: { onClose: () => void }) {
-  const [items, setItems] = useState<Array<{ id: string; kind: string; title: string; body: string; read_at: string | null }>>([])
+  const [items, setItems] = useState<Array<{ id: string; kind: string; title: string; body: string; read_at: string | null; invitation_id?: string; challenge_id?: string }>>([])
   useEffect(() => {
     const load = async () => {
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken()
       if (!base || !key || !token) return
-      const response = await fetch(base + '/rest/v1/app_notifications?select=id,kind,title,body,read_at&order=created_at.desc', { headers: { apikey: key, Authorization: 'Bearer ' + token } })
+      const response = await fetch(base + '/rest/v1/app_notifications?select=id,kind,title,body,read_at,invitation_id,challenge_id&order=created_at.desc', { headers: { apikey: key, Authorization: 'Bearer ' + token } })
       if (response.ok) setItems(await response.json())
     }
     load()
   }, [])
+  const headers = () => ({ apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '', Authorization: 'Bearer ' + authToken(), 'Content-Type': 'application/json' })
+  const acceptInvite = async (item: { id: string; invitation_id?: string; challenge_id?: string }) => {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const user = currentAuthUser()
+    if (!base || !user?.id || !item.invitation_id || !item.challenge_id) return
+    await fetch(base + '/rest/v1/challenge_participants', { method: 'POST', headers: { ...headers(), Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ challenge_id: item.challenge_id, user_id: user.id }) })
+    await fetch(base + '/rest/v1/challenge_invitations?id=eq.' + item.invitation_id, { method: 'PATCH', headers: headers(), body: JSON.stringify({ status: 'accepted', accepted_at: new Date().toISOString() }) })
+    await fetch(base + '/rest/v1/app_notifications?id=eq.' + item.id, { method: 'PATCH', headers: headers(), body: JSON.stringify({ read_at: new Date().toISOString() }) })
+    window.location.reload()
+  }
+  const declineInvite = async (item: { id: string; invitation_id?: string }) => {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; if (!base || !item.invitation_id) return
+    await fetch(base + '/rest/v1/challenge_invitations?id=eq.' + item.invitation_id, { method: 'PATCH', headers: headers(), body: JSON.stringify({ status: 'declined' }) })
+    await fetch(base + '/rest/v1/app_notifications?id=eq.' + item.id, { method: 'PATCH', headers: headers(), body: JSON.stringify({ read_at: new Date().toISOString() }) })
+    setItems(list => list.filter(entry => entry.id !== item.id))
+  }
   const read = async (id: string) => {
-    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; const token = authToken()
-    if (base && key && token) await fetch(base + '/rest/v1/app_notifications?id=eq.' + id, { method: 'PATCH', headers: { apikey: key, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ read_at: new Date().toISOString() }) })
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL; if (base) await fetch(base + '/rest/v1/app_notifications?id=eq.' + id, { method: 'PATCH', headers: headers(), body: JSON.stringify({ read_at: new Date().toISOString() }) })
     setItems(list => list.filter(item => item.id !== id))
   }
-  return <div className="modal-backdrop notification-backdrop" onClick={onClose}><div className="notification-panel" onClick={e => e.stopPropagation()}><div className="section-title"><h2>알림</h2><button onClick={onClose}>닫기</button></div>{items.length ? items.map(item => <article key={item.id} onClick={() => read(item.id)}><span className="notice-icon">{item.kind === 'mention' ? '@' : '✦'}</span><div><strong>{item.title}</strong><small>{item.body}</small></div></article>) : <p className="empty-notice">모든 알림을 확인했어요.</p>}</div></div>
+  return <div className="modal-backdrop notification-backdrop" onClick={onClose}><div className="notification-panel" onClick={e => e.stopPropagation()}><div className="section-title"><h2>알림</h2><button onClick={onClose}>닫기</button></div>{items.length ? items.map(item => <article key={item.id}><span className="notice-icon">{item.kind === 'mention' ? '@' : item.kind === 'challenge_invite' ? '✉' : '✦'}</span><div><strong>{item.title}</strong><small>{item.body}</small>{item.kind === 'challenge_invite' ? <div className="notice-actions"><button onClick={() => acceptInvite(item)}>수락</button><button onClick={() => declineInvite(item)}>거절</button></div> : <button className="notice-read" onClick={() => read(item.id)}>확인</button>}</div></article>) : <p className="empty-notice">모든 알림을 확인했어요.</p>}</div></div>
 }
 
 function CertificationModal({ minutes, onClose, onSave }: { minutes: number; onClose: () => void; onSave: () => void }) {
