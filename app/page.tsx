@@ -129,7 +129,7 @@ async function normalizedDataRequest(method: 'GET' | 'POST' | 'DELETE', body?: {
     const active = challenges.find(item => item.status === 'active') || challenges[0]
     if (active?.type === '운동') await request('challenge_workout_details?on_conflict=challenge_id', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, duration_minutes: 30, exercise_kind: '스트레칭', saved_videos: body?.saved_videos || [], playlists: body?.playlists || [] }) })
     if (active?.type === '독서') await request('challenge_reading_details?on_conflict=challenge_id', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, daily_minutes: 30 }) })
-    const inviteEmails = Array.from(new Set([...(body?.invite_emails || []), body?.invite_email || ''].map(email => email.trim().toLowerCase()).filter(Boolean))); for (const invitee_email of inviteEmails) await request('challenge_invitations', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, inviter_user_id: userId, invitee_email, { invite_token: body?.invite_token || crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase() } }) })
+    const inviteEmails = Array.from(new Set([...(body?.invite_emails || []), body?.invite_email || ''].map(email => email.trim().toLowerCase()).filter(Boolean))); for (const invitee_email of inviteEmails) await request('challenge_invitations', { method: 'POST', body: JSON.stringify({ challenge_id: active.id, inviter_user_id: userId, invitee_email, invite_token: body?.invite_token || crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase() }) })
   }
   return true
 }
